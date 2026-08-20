@@ -57,15 +57,65 @@ SPAWN_FILE = "taz_spawns.json"
 CATCHER_FILE = "taz_catchers.json"
 
 # The record of what has been sent belongs with the player's own files rather
-# than inside the world, so this one stays relative to where the client runs.
-# One per seed, in a folder of its own: they used to sit loose in the
-# Archipelago root next to the launcher, and they accumulate.
+# than inside the world. One per seed, in a folder of its own: they used to
+# sit loose in the Archipelago root next to the launcher, and they accumulate.
 #
 # These are NOT logs. Each one holds which locations have been sent, which
 # catchers are banked and the void-out count -- delete one and that seed
 # re-derives from scratch, which re-sends checks and loses the void tally.
 STATE_FILE = "taz_client_state.json"
-STATE_DIR = "taz_wanted_states"
+LEGACY_STATE_DIR = "taz_wanted_states"
+
+# Bumped when a FIELD in the state file has been written wrongly by a shipped
+# build, so `load_state` knows to distrust that one field and keep the rest. A
+# version is not a format marker here -- the format has only ever grown, and an
+# older client reading a newer file simply ignores keys it does not know.
+#
+#   1 -> 2   `last_file` could hold the executable's shipped 0, latched off
+#            the attract-mode demo as though the player had chosen file 1.
+STATE_VERSION = 2
+
+
+def _state_dir():
+    """WHERE THE SEED FILES GO, and it has to be an ABSOLUTE path.
+
+    THE BUG THIS EXISTS FOR, Caleb session 25, on the first tick after loading
+    a save:
+
+        FileNotFoundError: [Errno 2] No such file or directory:
+        'taz_wanted_states\\taz_client_state_07665750354297437311_1.json'
+
+    `STATE_DIR` was the bare string `"taz_wanted_states"`, which is a path
+    relative to the CLIENT'S WORKING DIRECTORY -- and nothing has ever
+    promised what that is. Launched from the Archipelago Launcher it is the
+    install root and the folder appears where it was meant to; started by
+    DOUBLE-CLICKING a `.apTAZ`, which is the whole point of session 24, the
+    working directory is whatever the shell handed the association, and on
+    Windows that is routinely a place the client may not create a folder in.
+    `save_state` then did `makedirs(...)` inside a bare `except: pass`, so the
+    refusal was swallowed and the `open()` two lines later raised instead --
+    a message about a missing file when the real answer was a missing folder
+    in a directory nobody chose.
+
+    `Utils.user_path` is Archipelago's own answer to exactly this: the user
+    data directory, absolute, and the same one `logs/` already goes to. In a
+    source checkout it IS the install root, so nothing moves for anyone who
+    was already working; in a frozen build it is the per-user folder, which is
+    the case that was broken.
+
+    The fallback is for `client.py main()` run headlessly with no Archipelago
+    on the path -- resolved to an absolute path HERE, at import, rather than
+    left relative to be resolved later against a working directory that may
+    have changed in between.
+    """
+    try:
+        import Utils
+        return Utils.user_path(LEGACY_STATE_DIR)
+    except Exception:                                       # noqa: BLE001
+        return os.path.abspath(LEGACY_STATE_DIR)
+
+
+STATE_DIR = _state_dir()
 
 # Written by taz_pad.py once the shoulder-button address has been measured.
 # Absent, the in-game hotkey is simply inactive and everything else works.
@@ -88,6 +138,18 @@ HINDENBIRD_TICKET = "Hindenbird Ticket"
 # 38 characters -- Dodge City's vanilla line is the shortest slot at 42, and
 # the table is packed, so anything longer eats the next entry.
 BOSS_RELOAD_TEXT = "Reload the hub to challenge this boss!"
+# THE HINDENBIRD'S VERSION OF THE SAME PROBLEM. Its arena door is decided when
+# Tazland is built, so requirements met while the player is already standing
+# in Tazland leave the door shut until they reload it. It is not in
+# `BOSS_DOOR` and cannot be: that table is for doors with an advice line, and
+# the Hindenbird has none -- its NAME slot is what the player reads in
+# Tazland, which is where `hindenbird_goal_text` already puts the missing
+# count. So the reload advice goes in the same slot.
+HINDENBIRD_RELOAD_TEXT = "Reload Hub to face Tweety"
+# Said once per seed, on the tick the requirements come true.
+GO_MODE_TEXT = "YOU'RE IN GO MODE!"
+TAZLAND_LEVEL = 18
+HINDENBIRD_LEVEL = 20
 
 TAZLAND = 18
 
@@ -100,7 +162,7 @@ EFFECT_ITEMS = {
     "Burp Can": "burp", "Invisibility": "invisibility",
     "Bubble Gum": "bubblegum",
     "Dynamite Trap": "dynamite", "Electrocute Trap": "electrocute",
-    "Squash Trap": "squash",
+    "Squash Trap": "squash", "Slippery Trap": "slippery",
     "Hiccup Trap": "hiccup", "No Spinning Trap": "no_spin",
     "Costume Strip Trap": "lose_costume",
 }
@@ -138,6 +200,31 @@ class Client:
         self.locations = D.all_locations(catchers=cat,
                                          **O.location_args(self.opt))
         self.by_id = {l["id"]: l for l in self.locations}
+
+        # THIS SEED'S COSTUME PAIRING, out of slot data. `normalise` keeps
+        # keys it does not recognise, so `costume_map` arrives here intact --
+        # the same route `starting_levels_granted` takes. JSON has no integer
+        # keys, so it comes back as strings and is converted once, here.
+        #
+        # Falling back to the vanilla table matters: a 1.0.1 seed has no
+        # costume_map at all, and the client must keep behaving exactly as it
+        # did for those.
+        raw_map = self.opt.get("costume_map") or {}
+        self.level_costume = ({int(k): v for k, v in raw_map.items()}
+                              if raw_map else dict(D.LEVEL_COSTUME_NAME))
+        bad = D.costume_map_problems(
+            self.level_costume, self.opt.get("random_costumes", "off"))
+        if bad:
+            # Do not run on a mapping we cannot make sense of -- a hand-edited
+            # slot file is a real thing, and a wrong pairing silently locks the
+            # wrong booths for the whole seed.
+            N.log.warning("costume_map is not usable (%s); "
+                          "falling back to the unshuffled pairing", "; ".join(bad))
+            self.level_costume = dict(D.LEVEL_COSTUME_NAME)
+        self.level_costume_id = {
+            lid: D.COSTUME_ID_BY_NAME[nm]
+            for lid, nm in self.level_costume.items()
+            if nm in D.COSTUME_ID_BY_NAME}
         self.spawns = _imports.data(SPAWN_FILE) or {}
 
         # What the server has given us, and what we have told it about.
@@ -157,6 +244,13 @@ class Client:
         self.levels = set()
         self.bosses = set()
         self.boss_needs_reload = set()  # granted, but its hub predates it
+        # The Hindenbird's own version, which is a bool rather than a set
+        # because there is one of it -- see HINDENBIRD_RELOAD_TEXT.
+        self.hindenbird_needs_reload = False
+        self._hb_departed = False       # left Tazland since it came true
+        self._go_prev_lid = None
+        self._goal_was_ready = None     # None = not yet observed this session
+        self._go_mode_said = False
         self.bonus = set()
         self.costumes = set()
         self.posters = 0
@@ -175,6 +269,8 @@ class Client:
         self._warned_difficulty = False
         self._last_text = None
         self._seeded = False
+        # message -> how many times update_text has hit it. See `_text_fault`.
+        self._text_faults = {}
 
         self.load_state()
 
@@ -208,12 +304,23 @@ class Client:
     def state_path(self):
         return os.path.join(STATE_DIR, self.state_name())
 
-    def legacy_state_path(self):
-        """Where it used to live: loose in the Archipelago root."""
-        return self.state_name()
+    def legacy_state_paths(self):
+        """Everywhere a seed's file may already be, oldest arrangement last.
+
+        TWO of them now, because the folder moved as well as being created.
+        Before the `_state_dir` fix these went to `taz_wanted_states/` under
+        the WORKING DIRECTORY, and before the folder existed at all they sat
+        loose beside it. Both were the Archipelago root for anyone launching
+        from the Launcher, which is everyone who has played this so far, so
+        both have to be looked at or their sent-lists are lost and every check
+        in the seed is re-sent.
+        """
+        return [os.path.abspath(os.path.join(LEGACY_STATE_DIR,
+                                             self.state_name())),
+                os.path.abspath(self.state_name())]
 
     def migrate_state(self):
-        """Move an old root-level state file into the folder, once.
+        """Move an old state file into the folder, once.
 
         Moved rather than copied, so there is exactly one file and no
         question later about which of two is authoritative. If the move
@@ -221,8 +328,12 @@ class Client:
         returned and read in place, because losing a seed's sent-list to
         tidiness would be a bad trade.
         """
-        new, old = self.state_path(), self.legacy_state_path()
-        if os.path.exists(new) or not os.path.exists(old):
+        new = self.state_path()
+        if os.path.exists(new):
+            return new
+        old = next((p for p in self.legacy_state_paths()
+                    if p != new and os.path.exists(p)), None)
+        if old is None:
             return new
         try:
             os.makedirs(STATE_DIR, exist_ok=True)
@@ -237,24 +348,58 @@ class Client:
         self.catcher_kills = {tuple(x) for x in d.get("catchers", [])}
         self.completed = set(d.get("completed", []))
         self.void_seen = d.get("void_seen", 0)
+        # Once per SEED. A client restart is not a new go mode.
+        self._go_mode_said = bool(d.get("go_mode_said", False))
         # The player's own hotkey changes outrank the yaml from then on.
         self._saved_text_mode = d.get("in_game_text")
         # Which save file this seed was last played on, so the prompt can
         # name it instead of asking for a file the player already chose.
         # Per-seed, because the state file is per-seed.
-        self.last_file = d.get("last_file")
+        #
+        # DROPPED FROM ANY STATE FILE WRITTEN BEFORE THE PHANTOM WAS FIXED.
+        # Builds before this one could latch the executable's shipped 0 as
+        # "the player chose file 1" -- see `save_file_prompt` for the
+        # measurement -- and a wrong answer here is asked of the player by
+        # name on every visit to the title screen for the rest of the seed.
+        # There is no way to tell a latched phantom from a real choice after
+        # the fact, so every pre-`STATE_VERSION` file forgets this ONE field
+        # and re-learns it the moment a file is actually loaded.
+        #
+        # Nothing else is touched, and that is the point of doing it per
+        # field rather than by discarding the file: `sent` is the record of
+        # which locations have gone to the server, and throwing it away would
+        # re-send every check in the seed to fix a cosmetic prompt.
+        if d.get("v", 1) >= STATE_VERSION:
+            self.last_file = d.get("last_file")
+        else:
+            self.last_file = None
+            if d.get("last_file") is not None:
+                N.diag.debug("state file predates the phantom-file fix; "
+                             "forgetting last_file=%r and keeping everything "
+                             "else", d.get("last_file"))
         self._file_prompt = None
+        # Deliberately not saved with the rest: "have we seen the menu this
+        # session" and "has the game taken ownership of the file byte" are
+        # both about this run of the client, not about this seed.
+        self._menu_seen = False
+        self._file_live = False
 
     def save_state(self):
-        try:
-            os.makedirs(STATE_DIR, exist_ok=True)
-        except Exception:
-            pass
+        # NOT SWALLOWED, and that is the second half of the `_state_dir` fix.
+        # It used to be `except: pass`, which turned "the folder could not be
+        # created" into "the file is not there" one line later -- a message
+        # naming the wrong thing entirely, and the reason session 25 started
+        # by looking for a missing file rather than a missing directory.
+        # A failure here is fatal to the save either way; the only question is
+        # whether it says what actually happened.
+        os.makedirs(STATE_DIR, exist_ok=True)
         with open(self.state_path(), "w", encoding="utf-8") as f:
-            json.dump({"sent": sorted(self.sent),
+            json.dump({"v": STATE_VERSION,
+                       "sent": sorted(self.sent),
                        "catchers": sorted(self.catcher_kills),
                        "completed": sorted(self.completed),
                        "void_seen": self.void_seen,
+                       "go_mode_said": self._go_mode_said,
                        "in_game_text": getattr(
                            getattr(self, "notify", None), "mode", None),
                        "last_file": getattr(self, "last_file", None),
@@ -363,6 +508,18 @@ class Client:
             out.add(20)
         return out
 
+    def goal_ready(self):
+        """The requirements that OPEN the Hindenbird are met.
+
+        NOT `goal_met`, which is Tweety BEATEN -- the run being over. This is
+        the run being winnable, and the two are several minutes apart. Two
+        things hang off this one and both were wrong before it existed: the
+        GO MODE announcement, and whether Tazland's arena door was built
+        before or after the player qualified.
+        """
+        p, b, u = self.goal_remaining()
+        return p == 0 and b == 0 and not u
+
     def goal_met(self):
         """The run is won when Tweety is beaten.
 
@@ -423,6 +580,38 @@ class Client:
 
     # ---------------------------------------------------------------- text
 
+    def _text_fault(self, where, exc, out):
+        """Say a text failure ONCE, and count the rest.
+
+        THE FLOOD, session 25. Caleb connected before the Choose Language
+        screen -- which is now what the client tells every player to do -- and
+        his window filled with the same line ten times a second:
+
+            boss door text failed: RuntimeError('string 1263 points at
+            0x00000000, which is neither the shipping 0x006BAF40 nor our
+            scratch')
+
+        `update_text` runs on every tick and every one of its six blocks
+        appended on failure, so any fault that lasts longer than a tick was
+        never one message -- it was a message per tick for as long as the
+        condition held. The cause of that particular one is fixed in
+        `game.boss_door_text`, but the SHAPE is the bug: a repeating fault
+        must not be able to bury the log it is trying to appear in.
+
+        Once in the window, then silence. The count is kept and written to the
+        diary at 1, 10, 100, 1000 -- which is the difference between a blip on
+        one tick and something wrong for the whole session, and is exactly the
+        question a single line cannot answer. Not rate-limited by time: a
+        fault that comes and goes is the same fault, and saying it again every
+        thirty seconds is a slower flood rather than not one.
+        """
+        line = f"{where} failed: {exc!r}"
+        n = self._text_faults[line] = self._text_faults.get(line, 0) + 1
+        if n == 1:
+            out.append(line)
+        if n in (1, 10, 100, 1000) or n % 10000 == 0:
+            N.diag.debug("%s   [seen %d time(s)]", line, n)
+
     def update_text(self):
         """Text lives outside the save region, so it is safe on the title
         screen -- which is the only place some of it is seen.
@@ -431,6 +620,9 @@ class Client:
         a wrong offset or a missing name looked identical to the text simply
         not needing an update, which is how three separate text problems went
         unnoticed at once.
+
+        Reported through `_text_fault`, which says each distinct one once --
+        see there for what happened when they were appended raw.
         """
         if S is None or not self.game.alive():
             return []
@@ -467,19 +659,29 @@ class Client:
                     if S.read_w(addr) != want:
                         S.write_w(addr, want, len(original))
         except Exception as e:
-            out.append(f"level name text failed: {e!r}")
+            self._text_fault("level name text", e, out)
 
         # The Hindenbird's goal line renders correctly only in Tazland, and it
         # overruns into strings other screens use, so it goes on there and
         # comes back off everywhere else.
         try:
-            if self.mode == "open" and lid == 18 and not self.goal_met():
-                p, b, u = self.goal_remaining()
-                S.set_hindenbird_text(S.hindenbird_goal_text(p, b, u))
+            # THREE STATES, and it used to have two. Not qualified yet ->
+            # what is still missing. Qualified but standing in the Tazland
+            # that was built before it -> the door is shut and reloading is
+            # the only thing that opens it. Otherwise -> the game's own name,
+            # which is the right answer once the fight is actually available.
+            if self.mode == "open" and lid == TAZLAND_LEVEL:
+                if not self.goal_ready():
+                    p, b, u = self.goal_remaining()
+                    S.set_hindenbird_text(S.hindenbird_goal_text(p, b, u))
+                elif self.hindenbird_needs_reload:
+                    S.set_hindenbird_text(HINDENBIRD_RELOAD_TEXT)
+                elif S.hb_backup_taken():
+                    S.restore_hindenbird()
             elif S.hb_backup_taken():
                 S.restore_hindenbird()
         except Exception as e:
-            out.append(f"Hindenbird text failed: {e!r}")
+            self._text_fault("Hindenbird text", e, out)
 
         # The game's own three message boxes -- 100 sandwiches, the
         # destruction bonus, the Golden Sam Statue. Each fires when the player
@@ -498,7 +700,7 @@ class Client:
                     N.set_bonus_text(
                         kind, N.bonus_line(kind, self.bonus_scout(lid, kind)))
         except Exception as e:
-            out.append(f"bonus message text failed: {e!r}")
+            self._text_fault("bonus message text", e, out)
 
         # The advice on each boss door. Only rewritten while the player is in
         # that boss's hub -- the same rule as the Hindenbird's goal line, and
@@ -517,13 +719,14 @@ class Client:
         # against what we last wanted. The old guard compared the message to
         # the previous message, so anything the game did afterwards stood.
         try:
+            out += self._watch_go_mode(lid)
             self._track_hub_reload(lid)
             for boss_id, door in S.BOSS_DOOR.items():
                 want = (self._door_message(boss_id)
                         if door["hub"] == lid else None)
                 out += self.game.boss_door_text(boss_id, want)
         except Exception as e:
-            out.append(f"boss door text failed: {e!r}")
+            self._text_fault("boss door text", e, out)
 
         # The title screen: "Start Game" becomes "Start AP", and the blurb
         # underneath becomes the version banner. Each entry carries its own
@@ -534,8 +737,62 @@ class Client:
                 if S.read_w(addr) != new:
                     S.write_w(addr, new, cap)
         except Exception as e:
-            out.append(f"menu text failed: {e!r}")
+            self._text_fault("menu text", e, out)
 
+        return out
+
+    def _watch_go_mode(self, lid):
+        """Notice the moment the Hindenbird's requirements come true.
+
+        TWO THINGS HANG OFF ONE TRANSITION, so it is decided in one place:
+        the GO MODE announcement, and whether Tazland's arena door was built
+        before the player qualified -- in which case it is shut and reloading
+        the hub is the only thing that opens it.
+
+        Cleared the same way `_track_hub_reload` clears a boss: by standing in
+        the arena, which proves the door opened, or by leaving Tazland and
+        coming back, which is a rebuild. The arrival that STARTED it does not
+        count -- the requirements came true while the player was already
+        inside, so the Tazland they are standing in is the one built before
+        it.
+
+        Returns lines for the client window.
+        """
+        out = []
+        prev, self._go_prev_lid = self._go_prev_lid, lid
+        if prev is None:
+            prev = lid
+        ready = self.goal_ready()
+
+        if prev != lid and self.hindenbird_needs_reload:
+            if lid == HINDENBIRD_LEVEL:
+                self.hindenbird_needs_reload = False    # the door plainly
+                self._hb_departed = False               # opened
+            elif prev == TAZLAND_LEVEL:
+                self._hb_departed = True
+            elif lid == TAZLAND_LEVEL and self._hb_departed:
+                self.hindenbird_needs_reload = False
+                self._hb_departed = False
+
+        # FIRST OBSERVATION IS NOT A TRANSITION. Connecting to a seed that is
+        # already in go mode must not announce it again, and must not decide
+        # the door was built too early -- nothing was observed happening.
+        if self._goal_was_ready is None:
+            self._goal_was_ready = ready
+            return out
+        if ready and not self._goal_was_ready:
+            if lid == TAZLAND_LEVEL:
+                # Flagged, and NOT said in the client window. The Hindenbird's
+                # own name slot says "Reload Hub to face Tweety" a few feet
+                # from the door, which is where the player is looking; a
+                # second copy in the client is the same fact twice.
+                self.hindenbird_needs_reload = True
+                self._hb_departed = False
+            if not self._go_mode_said:
+                self._go_mode_said = True
+                self.notify.push(GO_MODE_TEXT, N.ALWAYS)
+                out.append(GO_MODE_TEXT)
+        self._goal_was_ready = ready
         return out
 
     def _track_hub_reload(self, lid):
@@ -653,7 +910,12 @@ class Client:
         """
         o = self.opt
         if not o["death_link"]:
-            self.last_death_skipped = "Death Link is off"
+            # NOT a skip reason, deliberately. The reasons below are worth
+            # printing because the player asked for DeathLink and is owed an
+            # explanation when a death does not go out. This one is not: they
+            # turned it off, and being told so on every single death is the
+            # client talking about a feature that is not in use.
+            self.last_death_skipped = None
             return False
         # Three independent toggles now, rather than one three-way choice --
         # boss losses do not fit on the captures/voids axis at all.
@@ -722,19 +984,70 @@ class Client:
         items to a save that has never seen them.
         """
         picked = g.file_selected()
-        # BOTH halves matter. Players are told to connect on the Choose
-        # Language screen, which is before the game has written anything --
-        # so the file byte can read a perfectly plausible 0 while no file
-        # exists at all. Requiring a loaded level as well means that reads as
-        # "not started", which is what it is, and stops a phantom file 0
-        # being remembered as the player's choice and then asked for by name
-        # for the rest of the seed.
-        if picked is not None and g.in_world():
+        # THE PHANTOM FILE 1. Caleb, session 25, on his first real playthrough:
+        # "It wrongly told me to load file 1 to continue even though this was
+        # my first playthrough and I've never used file 1."
+        #
+        # MEASURED, and it is not a race or a bad read. `CURRENT_FILE`
+        # (0x003FF2F0) lives in the executable's INITIALISED .data, and
+        # SLUS_202.36 SHIPS A ZERO THERE. The game writes -1 for "no file
+        # chosen" only once it gets round to it, so from the instant the ELF
+        # is loaded until then the byte reads a well-formed 0 -- which is
+        # exactly what the player choosing file 1 also reads. There is no way
+        # to tell them apart by looking at the byte.
+        #
+        # `in_world()` was supposed to be the guard and is not enough: the
+        # ATTRACT-MODE DEMO plays real levels by itself, with no file loaded
+        # and that shipped 0 still sitting there. Sit on the front end long
+        # enough -- which the connect-first rule now asks every player to do
+        # -- and the demo starts, `in_world()` goes true, and a file nobody
+        # picked is latched and WRITTEN TO THE SEED'S STATE FILE. From then on
+        # the client names it on every visit to the title screen, for the rest
+        # of the seed. That is what Caleb saw.
+        #
+        # Two conditions now, and each covers a case the other does not:
+        #
+        #   ready()      is in_world() AND NOT demo_running(). The demo is the
+        #                mechanism above, and the game already knows about it.
+        #   _file_live   have we ever seen this byte hold something the ELF
+        #                does not ship? Anything but 0 -- the -1 the game
+        #                writes at the file screen, or a 1 or a 2 -- proves
+        #                the game has taken ownership of it. Until then a 0 is
+        #                the executable's, not the player's.
+        #
+        # `_file_live` is the exact statement of the measurement, so it holds
+        # for any path to a level that the demo check does not cover. The cost
+        # is that a client attached mid-level to file 1, having never seen the
+        # front end, declines to remember it -- and says "Select Save File to
+        # Begin" rather than naming a file. That is the honest answer: the
+        # client genuinely cannot tell, and naming the wrong file confidently
+        # is the failure being fixed.
+        if picked != 0:
+            self._file_live = True
+        if picked is not None and g.ready() and getattr(
+                self, "_file_live", False):
             self._file_prompt = None
+            self._menu_seen = False
             if picked != getattr(self, "last_file", None):
                 self.last_file = picked
                 self.save_state()
             return []
+
+        # Not before the menu is on screen. The same connect instructions put
+        # the player on the Choose Language screen, so this used to be the
+        # first thing said in the session -- told to pick a save file several
+        # screens before there are any save files to pick from, and then not
+        # told again once there were, because the prompt is said once per
+        # change and nothing had changed.
+        #
+        # Nothing is remembered while waiting: _file_prompt stays as it was,
+        # so the message is still pending and fires on the tick the menu
+        # appears.
+        if not g.at_main_menu():
+            return []
+        if not getattr(self, "_menu_seen", False):
+            self._menu_seen = True
+            N.diag.debug("front end reached -- save file prompt now allowed")
 
         last = getattr(self, "last_file", None)
         want = ("Select Save File to Begin" if last is None else
@@ -784,7 +1097,7 @@ class Client:
             try:
                 out += self.health.tick()
             except Exception as exc:
-                N.log.debug("health: %s", exc)
+                N.diag.debug("health: %s", exc)
 
         # The attract-mode demo plays real levels by itself, and the save
         # data it leaves behind is still there for a moment after it ends --
@@ -829,7 +1142,7 @@ class Client:
         except Exception as exc:
             # Cosmetic: it must never interrupt checks, and it must never
             # talk to the player -- the box on screen is the whole point.
-            N.log.debug("in-game text: %s", exc)
+            N.diag.debug("in-game text: %s", exc)
 
         # --- everything below needs a loaded save file --------------------
         #
@@ -868,7 +1181,8 @@ class Client:
             open_bosses = self.linear_open_bosses()
             g.enforce_access(open_bosses, open_bosses, "linear")
             g.enforce_linear_gate(open_bosses)
-        g.enforce_costumes(self.costumes)
+        g.enforce_costumes(self.costumes, self.level_costume_id)
+
         # Disco Volcano runs straight into The Hindenbird, so its exit is
         # pointed back at the hub while the Hindenbird is locked.
         if self.mode == "open":
@@ -967,7 +1281,7 @@ class Client:
             N.log.warning("catcher: in %s, %s",
                           D.CATCHER_LEVEL_NAME.get(lid, lid), said)
         if g.catcher_why:
-            N.log.debug("catcher: %s", " | ".join(g.catcher_why))
+            N.diag.debug("catcher: %s", " | ".join(g.catcher_why))
         # The bonus game portals, decided from the granted list instead of
         # from a sandwich count -- see the comment above BONUS_GATE in
         # game.py. This runs FIRST so the table is current before anything
@@ -998,6 +1312,12 @@ class Client:
                 # The squash ends by putting a bit back, not by clearing a
                 # powerup -- it is not one.
                 g.end_squash()
+            elif finished == "slippery":
+                # Nothing is written. Not pinning the ice timer any more IS
+                # the ending -- the state times out 0.3s later and leaves
+                # through the game's own exit. See Game.end_slippery.
+                if g.end_slippery():
+                    N.diag.debug("slippery: released the ice, it times out now")
         # One at a time, and not instantly one after another: see EFFECT_GAP.
         if (self.effect_queue and not self.active_traps
                 and time.time() >= self._effect_after):
@@ -1090,7 +1410,7 @@ class Client:
         is a hub with a keeper in it, and hubs are never items -- testing it
         the same way would have refused that check for the whole seed.
         """
-        costume = D.LEVEL_COSTUME_NAME.get(lid)
+        costume = self.level_costume.get(lid)
         # Only a costume that is actually in the pool. The hub's Christmas
         # Reindeer is, so the hub keeper is covered too.
         if costume and costume in D.COSTUMES:

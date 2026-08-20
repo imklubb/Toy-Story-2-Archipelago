@@ -56,11 +56,38 @@ def _build() -> List[ItemDef]:
 
     for name in sorted(TI.FILLER):
         out.append(ItemDef(name, IC.filler, fixed=True))
-    for name in sorted(TI.TRAPS):
+
+    # NOT sorted(TI.TRAPS), which is what this was. Sorting reads as a way of
+    # being deterministic, and it is -- but it is deterministic about the set,
+    # not about the history, and those are different promises. "Slippery Trap"
+    # sorts between "No Spinning" and "Squash", so adding it in 1.0.1 would
+    # have pushed Squash Trap's ID up by one and quietly changed what every
+    # 1.0.0 spoiler log means. TRAP_ID_ORDER is the frozen list, appended to.
+    for name in TI.TRAP_ID_ORDER:
         out.append(ItemDef(name, IC.trap, fixed=True))
 
     return out
 
+
+def _check_trap_order() -> None:
+    """The frozen order and the live table must name the same traps.
+
+    A trap added to logic.TRAPS and not to TRAP_ID_ORDER would have no ID at
+    all and fail somewhere far away during generation; one in TRAP_ID_ORDER
+    and not in TRAPS would hold an ID for an item that cannot be granted.
+    Both are cheap to catch here and expensive to debug there.
+    """
+    frozen, live = set(TI.TRAP_ID_ORDER), set(TI.TRAPS)
+    if frozen != live:
+        raise AssertionError(
+            "trap tables disagree -- TRAP_ID_ORDER is missing %s and has "
+            "extra %s" % (sorted(live - frozen) or "nothing",
+                          sorted(frozen - live) or "nothing"))
+    if len(TI.TRAP_ID_ORDER) != len(set(TI.TRAP_ID_ORDER)):
+        raise AssertionError("TRAP_ID_ORDER repeats a name")
+
+
+_check_trap_order()
 
 ITEM_DEFS: List[ItemDef] = _build()
 

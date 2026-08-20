@@ -213,3 +213,35 @@ roster.txt
 # Build output
 dist/
 
+
+# Extracted game assets. taz_iso.py pulls these out of the player's own disc
+# image -- keeper.ps2, cos07.ps2 and anything else it carves out. They are
+# copyrighted game data and must NEVER be committed or redistributed; the
+# whole point of the section 3e design is that the player supplies their own
+# disc and nothing is shipped. Rebuildable any time with:
+#   python tools/taz_iso.py extract <name>.ps2
+#   python tools/taz_iso.py costume <donor> --out cos07.ps2
+*.ps2
+
+# --- WORKING NOTES, session 26 ------------------------------------------
+# The handoff files are how this project is built and they are NOT part of
+# what it ships. They are long, they are addressed to whoever picks it up
+# next, and they are of no use to anyone cloning the world. Root-anchored on
+# purpose: `worlds/tazwanted/docs/setup_en.md` and README.md are player-
+# facing and must keep being committed.
+/TAZ_HANDOFF.md
+/TAZ_ISO_PATCHER.md
+/TAZ_NEXT_SESSION.md
+/TAZ_1FOR1_RUNS.md
+/TAZ_COSTUME_TEST_PLAN.md
+/TAZ_FREEZE.md
+/TAZ_SESSION*.md
+
+# THE EXTRACTED EXECUTABLE. Same rule as *.ps2 above and for the same
+# reason: it is copyrighted game data carved out of the player's own disc,
+# rebuildable with `tools/taz_iso.py extract SLUS_202.36`, and it must never
+# be committed or redistributed.
+/SLUS_202.36
+
+# Diagnostics the client writes, per-machine.
+/logs/

@@ -73,3 +73,35 @@ if __name__ == "__main__":
           + ("" if os.path.isdir(WORLD) else "   <-- NOT FOUND"))
     print(f"  DUMP   {DUMP}"
           + ("" if os.path.exists(DUMP) else "   (no dump taken yet)"))
+
+
+# ------------------------------------------------- the patcher, as a package
+def load_patcher():
+    """Import `worlds/tazwanted/patcher` WITHOUT importing Archipelago.
+
+    The patcher moved into the world in session 24 so it ships inside the
+    `.apworld`. Importing it the ordinary way -- `worlds.tazwanted.patcher` --
+    runs `worlds/tazwanted/__init__.py`, which imports `BaseClasses` and the
+    rest of the generator. Section 9.6b's sandbox has none of that, and the
+    offline suites have to keep running there: they are the only thing that
+    says the move did not change any behaviour.
+
+    So the package is loaded from its own path under a private top-level name.
+    Relative imports inside it keep working because the spec carries its
+    submodule search path.
+    """
+    import importlib.util
+    import sys
+    name = "_taz_patcher"
+    if name in sys.modules:
+        return sys.modules[name]
+    root = os.path.join(WORLD, "patcher")
+    spec = importlib.util.spec_from_file_location(
+        name, os.path.join(root, "__init__.py"),
+        submodule_search_locations=[root])
+    if spec is None:
+        raise ImportError(f"no patcher package at {root}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod

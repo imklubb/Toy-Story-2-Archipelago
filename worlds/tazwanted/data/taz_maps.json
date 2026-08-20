@@ -894,6 +894,83 @@
     "name": "Yosemite Zoo - Catchers",
     "x": 80.63,
     "y": 87.36
+   },
+   {
+    "type": "costume",
+    "name": "Zooney Tunes - Booth Costume",
+    "level": 5,
+    "x": 27.62,
+    "y": 8.45
+   },
+   {
+    "type": "costume",
+    "name": "Ice Burg - Booth Costume",
+    "level": 4,
+    "x": 55.0,
+    "y": 8.45
+   },
+   {
+    "type": "costume",
+    "name": "Looney Lagoon - Booth Costume",
+    "level": 6,
+    "x": 82.56,
+    "y": 8.45
+   },
+   {
+    "type": "costume",
+    "name": "Samsonian Museum - Booth Costume",
+    "level": 10,
+    "x": 27.62,
+    "y": 31.91
+   },
+   {
+    "type": "costume",
+    "name": "Looningdale's - Booth Costume",
+    "level": 9,
+    "x": 55.0,
+    "y": 31.91
+   },
+   {
+    "type": "costume",
+    "name": "Bank of Samerica - Booth Costume",
+    "level": 11,
+    "x": 82.56,
+    "y": 31.91
+   },
+   {
+    "type": "costume",
+    "name": "Granny Canyon - Booth Costume",
+    "level": 16,
+    "x": 27.62,
+    "y": 57.09
+   },
+   {
+    "type": "costume",
+    "name": "Taz: Haunted - Booth Costume",
+    "level": 14,
+    "x": 55.19,
+    "y": 57.09
+   },
+   {
+    "type": "costume",
+    "name": "Cartoon Strip-Mine - Booth Costume",
+    "level": 15,
+    "x": 82.56,
+    "y": 57.09
+   },
+   {
+    "type": "costume",
+    "name": "Tazland A-maze-ment Park - Booth Costume",
+    "level": 18,
+    "x": 27.62,
+    "y": 82.73
+   },
+   {
+    "type": "costume",
+    "name": "Yosemite Zoo - Booth Costume",
+    "level": 3,
+    "x": 85.94,
+    "y": 82.0
    }
   ],
   "Samsonian Museum": [

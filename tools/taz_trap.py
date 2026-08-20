@@ -72,6 +72,9 @@ STATE_NAME = {
     0x1D: "ELECTROCUTED", 0x2E: "MOVESQUASHED", 0x3A: "BUBBLEGUM",
     0x3B: "CHILLIPEPPER", 0x4F: "BADFOOD (dynamite)",
     0x54: "CAGED", 0x55: "CAGEDMOVE", 0x59: "CAUGHT",
+    0x03: "SLIDE (slipping)", 0x04: "GETUPFROMSLIDE",
+    0x1F: "ONICE", 0x20: "SPINONICE",
+    0x00: "MOVE", 0x0A: "IDLE",
 }
 
 
@@ -173,7 +176,7 @@ def cmd_check(args):
 
     names = effect_names()
     traps = {v for k, v in names.items() if k.endswith("Trap")}
-    check("client.py's trap list was read", len(traps) == 6, sorted(traps))
+    check("client.py's trap list was read", len(traps) == 7, sorted(traps))
 
     # The two families, derived from grant_effect's own dispatch rather than
     # from the comment beside the sets.
@@ -182,7 +185,8 @@ def cmd_check(args):
     body = src[src.index("    def grant_effect(self, name):"):
                src.index("    def _squash_bit(self")]
     routed = set(re.findall(
-        r'if name == "(\w+)":\s*\n\s*return self\.(?:_install_state|_squash)',
+        r'if name == "(\w+)":\s*\n\s*return self\.'
+        r'(?:_install_state|_squash|_slippery)',
         body))
     check("REQUEST_PATH is exactly what goes through the request field",
           g.REQUEST_PATH == routed,
@@ -228,6 +232,33 @@ def cmd_check(args):
     at(0x59)
     check("nothing lands on a captured Taz",
           g.grant_effect("dynamite") == "defer")
+
+    # 1.0.1. The gate the game keeps and the client did not.
+    at(0x03)                                    # STATE_SLIDE, mid-slip
+    mem.writes.clear()                          # at() wires the fake EE first
+    got = g.grant_effect("bubblegum")
+    check("bubble gum WAITS while Taz is slipping", got == "defer", repr(got))
+    check("...and writes absolutely nothing while it waits",
+          not mem.writes, mem.writes[:3])
+    at(0x00)
+    check("...but lands the moment he is moving again",
+          g.grant_effect("bubblegum") != "defer")
+    check("...through the request field, as before",
+          mem.read_u32(req) == T.BUBBLEGUM_STATE)
+
+    at(0x00)
+    until = g.grant_effect("slippery")
+    check("the slippery trap lands", isinstance(until, float), repr(until))
+    check("...for twenty seconds",
+          abs((until or 0) - (clock.now + 20.0)) < 1e-6)
+    check("...asking for STATE_ONICE with its own handler",
+          mem.read_u32(req) == T.ONICE_STATE
+          and mem.read_u32(mem.STATE + T.S_HANDLER) == T.ONICE_FN)
+    at(0x0D)
+    g.grant_effect("slippery")
+    check("...and STATE_SPINONICE when he is mid-spin",
+          mem.read_u32(req) == T.SPINONICE_STATE
+          and mem.read_u32(mem.STATE + T.S_HANDLER) == T.SPINONICE_FN)
 
     print(f"\n  {ok[0]}/{ok[1]} passed")
     if ok[0] != ok[1]:

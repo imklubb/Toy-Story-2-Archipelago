@@ -1,0 +1,20 @@
+{
+ "arc_lba": 25,
+ "arc_bytes": 352354304,
+ "arc_sectors": 172048,
+ "unit": 2048,
+ "count": 609,
+ "dir_sector": 172037,
+ "pool_sector": 172030,
+ "poolsz": 13004,
+ "dirsz": 19488,
+ "tail_sectors": 1,
+ "tail_bytes": 2048,
+ "tail_all_zero": false,
+ "layout": [
+  "header 2048",
+  "pool 13004",
+  "dir 19488",
+  "tail 2048"
+ ]
+}

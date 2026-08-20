@@ -1,0 +1,491 @@
+{
+  "levels": {
+    "3": {
+      "name": "Yosemite Zoo",
+      "package": "zoohub",
+      "grants": 3,
+      "grants_name": "reindeer",
+      "actors": [
+        "costume\\iceantlers.obe",
+        "costume\\icerednose.obe"
+      ],
+      "textures": [
+        "costume\\iceantlers1.bmp",
+        "costume\\rednose.bmp",
+        "costume\\snowbit01.bmp",
+        "costume\\snowbit02.bmp",
+        "costume\\snowbit03.bmp",
+        "costume\\spottypants.bmp"
+      ],
+      "bytes": 43744
+    },
+    "4": {
+      "name": "Ice Burg",
+      "package": "icedome",
+      "grants": 11,
+      "grants_name": "snowboarder",
+      "actors": [
+        "costume\\snowball.obe",
+        "costume\\snowboard.obe",
+        "costume\\snowboardgoggles.obe",
+        "costume\\snowboardhat.obe",
+        "costume\\tazsnowboarder.obe"
+      ],
+      "textures": [
+        "costume\\beanie.bmp",
+        "costume\\bodyeyebrow2.bmp",
+        "costume\\bodytoes3.bmp",
+        "costume\\crashhelmetvisor01.tga",
+        "costume\\earslined2.bmp",
+        "costume\\eyeblink3.gif",
+        "costume\\eyetex3.bmp",
+        "costume\\muzzlestubble.bmp",
+        "costume\\noseshine.bmp",
+        "costume\\safaripack_straps01.bmp",
+        "costume\\skigogs.bmp",
+        "costume\\snowbit03.bmp",
+        "costume\\snowboardboard01.bmp",
+        "costume\\snowboardhat01.bmp",
+        "costume\\snowboardhat02.bmp",
+        "costume\\snowboardvisor01.bmp",
+        "costume\\snowjoke.bmp",
+        "costume\\spottypants.bmp",
+        "costume\\tongueline4.bmp"
+      ],
+      "bytes": 321904
+    },
+    "5": {
+      "name": "Zooney Tunes",
+      "package": "safari",
+      "grants": 13,
+      "grants_name": "skater",
+      "actors": [
+        "costume\\skaterbaseballcap.obe",
+        "costume\\skaterelbowpadl.obe",
+        "costume\\skaterelbowpadr.obe",
+        "costume\\skaterskateboard.obe",
+        "costume\\tazskater.obe"
+      ],
+      "textures": [
+        "costume\\bodyeyebrow2.bmp",
+        "costume\\bodytoes3.bmp",
+        "costume\\earslined2.bmp",
+        "costume\\elbowpad01.bmp",
+        "costume\\elbowpad02.bmp",
+        "costume\\eyeblink3.gif",
+        "costume\\eyetex3.bmp",
+        "costume\\larmpad.bmp",
+        "costume\\liftmag2.bmp",
+        "costume\\muzzlestubble.bmp",
+        "costume\\noseshine.bmp",
+        "costume\\rarmpad.bmp",
+        "costume\\safaripack_straps01.bmp",
+        "costume\\skaterboard02.bmp",
+        "costume\\skatercap02.bmp",
+        "costume\\skaterwheel01.bmp",
+        "costume\\spottypants.bmp",
+        "costume\\thawk.bmp",
+        "costume\\tongueline4.bmp",
+        "costume\\yellacap.bmp"
+      ],
+      "bytes": 325472
+    },
+    "6": {
+      "name": "Looney Lagoon",
+      "package": "aqua",
+      "grants": 5,
+      "grants_name": "aquasurfer",
+      "actors": [
+        "costume\\aquashades.obe",
+        "costume\\aquasurfboard.obe",
+        "costume\\tazaquasurfer.obe"
+      ],
+      "textures": [
+        "costume\\aquatrunks.bmp",
+        "costume\\bodyeyebrow2.bmp",
+        "costume\\bodytoes3.bmp",
+        "costume\\earslined2.bmp",
+        "costume\\eyeblink3.gif",
+        "costume\\eyetex3.bmp",
+        "costume\\fishyellow.bmp",
+        "costume\\goldnugget03.bmp",
+        "costume\\mtweety_tube01.bmp",
+        "costume\\muzzlestubble.bmp",
+        "costume\\noseshine.bmp",
+        "costume\\raybanspecs.bmp",
+        "costume\\shades_aqua01.tga",
+        "costume\\shorts64_2.bmp",
+        "costume\\starfish.bmp",
+        "costume\\tongueline4.bmp",
+        "costume\\waterfall13.bmp"
+      ],
+      "bytes": 323504
+    },
+    "9": {
+      "name": "Looningdale's",
+      "package": "deptstr",
+      "grants": 6,
+      "grants_name": "rapper",
+      "actors": [
+        "costume\\baseballcap.obe",
+        "costume\\dex.obe",
+        "costume\\tazrappa.obe"
+      ],
+      "textures": [
+        "costume\\baseballlogo3.bmp",
+        "costume\\basketball.bmp",
+        "costume\\basketballshirt_01.bmp",
+        "costume\\basketballshirt_02.bmp",
+        "costume\\basketballshirt_03.bmp",
+        "costume\\basketballshirt_04.bmp",
+        "costume\\beatbox01.bmp",
+        "costume\\beatbox02.bmp",
+        "costume\\beatbox03.bmp",
+        "costume\\beatbox04.bmp",
+        "costume\\beatbox05.bmp",
+        "costume\\beatbox06.bmp",
+        "costume\\beatbox06a.bmp",
+        "costume\\beatbox07.bmp",
+        "costume\\beatbox08.bmp",
+        "costume\\beatbox09.bmp",
+        "costume\\beatbox10.bmp",
+        "costume\\beatbox11.bmp",
+        "costume\\beatbox12.bmp",
+        "costume\\beatbox13.bmp",
+        "costume\\beatboxequal.gif",
+        "costume\\blaccap.bmp",
+        "costume\\bodyeyebrow2.bmp",
+        "costume\\bodytoes3.bmp",
+        "costume\\earslined2.bmp",
+        "costume\\eyeblink3.gif",
+        "costume\\eyetex3.bmp",
+        "costume\\gblaster_table01.bmp",
+        "costume\\gramarmcor2.bmp",
+        "costume\\hutposts.bmp",
+        "costume\\hutwood.bmp",
+        "costume\\jordan.bmp",
+        "costume\\mtweety_bar01.bmp",
+        "costume\\mtweety_tube01.bmp",
+        "costume\\muzzlestubble.bmp",
+        "costume\\noseshine.bmp",
+        "costume\\record.bmp",
+        "costume\\sneaker.bmp",
+        "costume\\spottypants.bmp",
+        "costume\\tongueline4.bmp"
+      ],
+      "bytes": 447520
+    },
+    "10": {
+      "name": "Samsonian Museum",
+      "package": "museum",
+      "grants": null,
+      "grants_name": null,
+      "actors": [
+        "costume\\bandana.obe",
+        "costume\\ninjabelt.obe",
+        "costume\\ninjakatana.obe",
+        "costume\\tazninja.obe"
+      ],
+      "textures": [
+        "costume\\bandana.bmp",
+        "costume\\earslined2.bmp",
+        "costume\\muzzlestubble.bmp",
+        "costume\\ninjaeyebrow.bmp",
+        "costume\\ninjaeyetex.gif",
+        "costume\\ninjajacket.bmp",
+        "costume\\ninjakatana01.bmp",
+        "costume\\ninjakatana02.bmp",
+        "costume\\ninjakatana03.bmp",
+        "costume\\ninjamuzzle02.bmp",
+        "costume\\ninjapants.bmp",
+        "costume\\ninjatoes.bmp",
+        "costume\\noseshine.bmp",
+        "costume\\shurikan.bmp",
+        "costume\\spottypants.bmp",
+        "costume\\tongueline4.bmp"
+      ],
+      "bytes": 273792
+    },
+    "11": {
+      "name": "Bank of Samerica",
+      "package": "contruct",
+      "grants": 12,
+      "grants_name": "swat",
+      "actors": [
+        "costume\\swatbackpack.obe",
+        "costume\\swatbelt.obe",
+        "costume\\swatcap.obe",
+        "costume\\swatcheesegun.obe",
+        "costume\\swatelbowpadl.obe",
+        "costume\\swatelbowpadr.obe",
+        "costume\\swatshades.obe",
+        "costume\\swattaz.obe"
+      ],
+      "textures": [
+        "costume\\barmpad.bmp",
+        "costume\\bodyeyebrow2.bmp",
+        "costume\\bodytoes3.bmp",
+        "costume\\capswat.bmp",
+        "costume\\cheese.bmp",
+        "costume\\cheesegun_barrel01.bmp",
+        "costume\\cheesegun_case01.bmp",
+        "costume\\cheesegun_stock01.bmp",
+        "costume\\earslined2.bmp",
+        "costume\\elbowpad02.bmp",
+        "costume\\elbowpad03.bmp",
+        "costume\\eyeblink3.gif",
+        "costume\\eyetex3.bmp",
+        "costume\\mtweety_bar01.bmp",
+        "costume\\muzzlestubble.bmp",
+        "costume\\noseshine.bmp",
+        "costume\\safaripack_straps01.bmp",
+        "costume\\shadesshine.bmp",
+        "costume\\swatbackpack.bmp",
+        "costume\\swatbeltbuckle.bmp",
+        "costume\\swatbpackopen.bmp",
+        "costume\\swatbpackopen02.bmp",
+        "costume\\swatbpackopen03.bmp",
+        "costume\\swatbpackseam.bmp",
+        "costume\\swatcaplogo.bmp",
+        "costume\\swatkevlar01.bmp",
+        "costume\\swatkevlarstraps01.bmp",
+        "costume\\swatkevlarstraps02.bmp",
+        "costume\\swatshades.bmp",
+        "costume\\tongueline4.bmp"
+      ],
+      "bytes": 343120
+    },
+    "14": {
+      "name": "Taz: Haunted",
+      "package": "ghost",
+      "grants": 7,
+      "grants_name": "werewolf",
+      "actors": [
+        "costume\\tazwerewolf.obe"
+      ],
+      "textures": [
+        "costume\\earslined2.bmp",
+        "costume\\eyeball.bmp",
+        "costume\\noseshine.bmp",
+        "costume\\othereyeball.bmp",
+        "costume\\spottypants.bmp",
+        "costume\\toothy.bmp",
+        "costume\\werepants.bmp",
+        "costume\\wolfbodyeyebrow.bmp",
+        "costume\\wolfbodytoes.bmp",
+        "costume\\wolfeyebrow.bmp",
+        "costume\\wolfeyetex.gif",
+        "costume\\wolffingers.bmp",
+        "costume\\wolfmuzzlestubble.bmp",
+        "costume\\wolfteeth1.bmp",
+        "costume\\wolftongueline.bmp"
+      ],
+      "bytes": 283888
+    },
+    "15": {
+      "name": "Cartoon Strip-Mine",
+      "package": "goldmine",
+      "grants": 9,
+      "grants_name": "indy",
+      "actors": [
+        "costume\\indy_flyinghatobject.obe",
+        "costume\\indyhat.obe",
+        "costume\\indywhip.obe"
+      ],
+      "textures": [
+        "costume\\adder.bmp",
+        "costume\\diamond02.bmp",
+        "costume\\indyhat.bmp",
+        "costume\\indyhatband.bmp",
+        "costume\\indywhip01.bmp",
+        "costume\\indywhip02.bmp",
+        "costume\\indywhip03.bmp",
+        "costume\\necklace.bmp",
+        "costume\\spottypants.bmp"
+      ],
+      "bytes": 128928
+    },
+    "16": {
+      "name": "Granny Canyon",
+      "package": "grandc",
+      "grants": 1,
+      "grants_name": "cowboy",
+      "actors": [
+        "costume\\cowboybelt.obe",
+        "costume\\cowboyhat.obe",
+        "costume\\cowboymask.obe",
+        "costume\\cowboymoustache.obe",
+        "costume\\tazstubblecowboy.obe"
+      ],
+      "textures": [
+        "costume\\banditohat.bmp",
+        "costume\\banditomask.bmp",
+        "costume\\bodyeyebrow2.bmp",
+        "costume\\bodytoes3.bmp",
+        "costume\\bullet.bmp",
+        "costume\\cowbelt.bmp",
+        "costume\\cowboybelt01.bmp",
+        "costume\\cowboybeltbuckle.bmp",
+        "costume\\cowboyhatstar.bmp",
+        "costume\\cowboyholsters.bmp",
+        "costume\\cowboymoustache01.bmp",
+        "costume\\cowboystubble01.bmp",
+        "costume\\earslined2.bmp",
+        "costume\\eyeblink3.gif",
+        "costume\\eyetex3.bmp",
+        "costume\\goldnugget03.bmp",
+        "costume\\muzzlestubble.bmp",
+        "costume\\noseshine.bmp",
+        "costume\\shadesshine.bmp",
+        "costume\\tongueline4.bmp"
+      ],
+      "bytes": 308512
+    },
+    "18": {
+      "name": "Tazland A-maze-ment",
+      "package": "tazhub",
+      "grants": 10,
+      "grants_name": "tarzan",
+      "actors": [
+        "costume\\elephant.obe",
+        "costume\\taztarzan.obe"
+      ],
+      "textures": [
+        "costume\\bodyeyebrow2.bmp",
+        "costume\\bodytoes3.bmp",
+        "costume\\caterpillar.bmp",
+        "costume\\earslined2.bmp",
+        "costume\\elephanteye.bmp",
+        "costume\\elephanttoes.bmp",
+        "costume\\elephantwrinkles.bmp",
+        "costume\\eyeblink3.gif",
+        "costume\\eyetex3.bmp",
+        "costume\\leafgreen.bmp",
+        "costume\\leaftree.bmp",
+        "costume\\muzzlestubble.bmp",
+        "costume\\noseshine.bmp",
+        "costume\\tarzanbra.bmp",
+        "costume\\tarzanloincloth01.bmp",
+        "costume\\tarzanloincloth02.bmp",
+        "costume\\tarzanloincloth03.bmp",
+        "costume\\tarzanpants.bmp",
+        "costume\\tongueline4.bmp"
+      ],
+      "bytes": 320560
+    },
+    "19": {
+      "name": "Tazland",
+      "package": "tazhub",
+      "grants": 14,
+      "grants_name": "trippy",
+      "actors": [
+        "costume\\elephant.obe",
+        "costume\\taztarzan.obe"
+      ],
+      "textures": [
+        "costume\\bodyeyebrow2.bmp",
+        "costume\\bodytoes3.bmp",
+        "costume\\caterpillar.bmp",
+        "costume\\earslined2.bmp",
+        "costume\\elephanteye.bmp",
+        "costume\\elephanttoes.bmp",
+        "costume\\elephantwrinkles.bmp",
+        "costume\\eyeblink3.gif",
+        "costume\\eyetex3.bmp",
+        "costume\\leafgreen.bmp",
+        "costume\\leaftree.bmp",
+        "costume\\muzzlestubble.bmp",
+        "costume\\noseshine.bmp",
+        "costume\\tarzanbra.bmp",
+        "costume\\tarzanloincloth01.bmp",
+        "costume\\tarzanloincloth02.bmp",
+        "costume\\tarzanloincloth03.bmp",
+        "costume\\tarzanpants.bmp",
+        "costume\\tongueline4.bmp"
+      ],
+      "bytes": 320560
+    }
+  },
+  "setcostume": {
+    "0x0": [
+      "costume\\tazninja.obe",
+      "costume\\ninjabelt.obe",
+      "costume\\bandana.obe",
+      "costume\\ninjakatana.obe"
+    ],
+    "0x1": [
+      "costume\\taztarzan.obe",
+      "costume\\tazstubblecowboy.obe",
+      "costume\\cowboybelt.obe",
+      "costume\\cowboyhat.obe",
+      "costume\\cowboymask.obe",
+      "costume\\cowboymoustache.obe"
+    ],
+    "0x2": [
+      "costume\\constructionhat.obe",
+      "costume\\constructionbelt.obe"
+    ],
+    "0x3": [
+      "costume\\iceantlers.obe",
+      "costume\\icerednose.obe"
+    ],
+    "0x4": [
+      "costume\\explorertaz.obe",
+      "costume\\explorermachete.obe",
+      "costume\\explorerbackpack.obe",
+      "costume\\explorerbelt.obe",
+      "costume\\explorerhat.obe",
+      "costume\\explorermonacle.obe"
+    ],
+    "0x5": [
+      "costume\\tazaquasurfer.obe",
+      "costume\\aquashades.obe",
+      "costume\\aquasurfboard.obe"
+    ],
+    "0x6": [
+      "costume\\tazrappa.obe",
+      "costume\\baseballcap.obe",
+      "costume\\dex.obe"
+    ],
+    "0x7": [
+      "costume\\tazwerewolf.obe"
+    ],
+    "0x8": [
+      "costume\\minerpickaxe.obe",
+      "costume\\minerbelt.obe",
+      "costume\\minerhelmet.obe"
+    ],
+    "0x9": [
+      "costume\\indyhat.obe",
+      "costume\\indywhip.obe"
+    ],
+    "0xA": [],
+    "0xB": [
+      "costume\\tazsnowboarder.obe",
+      "costume\\snowboardhat.obe",
+      "costume\\snowboardgoggles.obe",
+      "costume\\snowboard.obe",
+      "costume\\snowball.obe"
+    ],
+    "0xC": [
+      "costume\\swattaz.obe",
+      "costume\\swatcap.obe",
+      "costume\\swatbackpack.obe",
+      "costume\\swatshades.obe",
+      "costume\\swatelbowpadl.obe",
+      "costume\\swatelbowpadr.obe",
+      "costume\\swatcheesegun.obe"
+    ],
+    "0xD": [
+      "costume\\tazskater.obe",
+      "costume\\skaterelbowpadl.obe",
+      "costume\\skaterelbowpadr.obe",
+      "costume\\skaterskateboard.obe",
+      "costume\\skaterbaseballcap.obe"
+    ],
+    "0xE": [
+      "costume\\taztrippy.obe",
+      "costume\\trippyshades.obe"
+    ]
+  }
+}

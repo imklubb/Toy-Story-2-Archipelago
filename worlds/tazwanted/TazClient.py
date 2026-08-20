@@ -27,6 +27,7 @@ from collections import deque
 from time import time
 import asyncio
 import multiprocessing
+import os
 import traceback
 
 from CommonClient import get_base_parser, logger, server_loop, gui_enabled
@@ -45,9 +46,30 @@ except ImportError:
     from CommonClient import ClientCommandProcessor, CommonContext
 
 from . import logic as D
-from . import map_view as MV
+# `map_view` IS NOT IMPORTED HERE, AND THAT IS LOAD-BEARING. It imports kivy
+# at module level for the Map tab, and `kvui.py` opens with
+#
+#     assert "kivy" not in sys.modules, "kvui should be imported before kivy"
+#
+# which is not a style rule: kvui sets KIVY_NO_CONSOLELOG / KIVY_NO_FILELOG /
+# KIVY_NO_ARGS immediately after that line, and those only take effect if kivy
+# has not already been imported. Importing map_view up here put kivy into
+# `sys.modules` the moment this module loaded, so the FIRST real import of
+# kvui -- inside `CommonClient.make_gui`, several frames into starting the GUI
+# -- hit the assert and killed the client before its window ever opened.
+#
+# It was invisible in a frozen Archipelago because the Launcher there has
+# already imported kvui in-process, so `from kvui import GameManager` is a
+# cache hit and the module body never runs a second time. A source Launcher
+# spawns a FRESH process for the client, nothing has imported kvui in it, and
+# the assert fires. Same code, and it works one way and not the other.
+#
+# So the import moved to its only use, inside `_attach_map`, which runs long
+# after the GUI is up. That is also the ordering the tracker's own
+# "before the kivy imports so kvui gets loaded first" comment depends on.
 from . import client as L
 from . import game as _game
+from . import notify as N
 
 GAME_NAME = "Taz Wanted"
 
@@ -62,7 +84,7 @@ DEATH_TEXT = {
 
 # The tracker's tab for everywhere that is not a level.
 TRACKER_HOME = "Main Map"
-CLIENT_VERSION = [1, 0, 0]
+CLIENT_VERSION = [1, 1, 0]
 
 DIFFICULTY_WARNING = (
     "WARNING! You forgot to set your difficulty to the setting matching your "
@@ -190,6 +212,73 @@ class TazCommandProcessor(ClientCommandProcessor):  # type: ignore[misc]
         if have and have != want:
             logger.warning(DIFFICULTY_WARNING)
 
+    def _cmd_costumes(self):
+        """Which costume every phone booth gives THIS SEED.
+
+        The pairing is rolled at generation and shipped in slot data, so it is
+        knowable from the moment the client connects -- and it has to be, or a
+        player in a `1 for 1` seed has no way to tell which booth is worth
+        walking to. This is the same table the client locks the booths with, so
+        it cannot describe a seed the game is not playing.
+        """
+        if not isinstance(self.ctx, TazContext):
+            return
+        lg = self.ctx.logic
+        if lg is None:
+            logger.info("  not connected yet.")
+            return
+        mode = str(lg.opt.get("random_costumes", "off"))
+        pretty = {"off": "off -- every booth gives its own costume",
+                  "one_for_one": "1 for 1 -- shuffled, and no level kept its "
+                                 "own",
+                  "completely_random": "completely random -- repeats and "
+                                       "missing costumes are possible"}
+        logger.info(f"  Costume randomizer: {pretty.get(mode, mode)}")
+        logger.info("")
+
+        held = set(lg.costumes)
+        open_mode = lg.mode == "open"
+        rows = []
+        for lid in sorted(lg.level_costume):
+            name = D.LEVEL_NAME.get(lid) or D.CATCHER_HUBS.get(lid, f"?{lid}")
+            costume = lg.level_costume[lid]
+            have = costume in held
+            # In Linear there are no level unlock items at all, so "can I get
+            # in" is a poster gate and not something to answer here. Saying
+            # nothing beats saying something wrong.
+            #
+            # `lg.levels` holds level IDs, not names -- it is built from
+            # LEVEL_UNLOCK_OF, which maps "<name> Unlock" to the id.
+            reachable = (lid in lg.levels) if open_mode else None
+            if have and reachable is not False:
+                mark, note = "[x]", "ready"
+            elif have:
+                mark, note = "[~]", "have it -- the level is still locked"
+            else:
+                mark, note = "[ ]", f"waiting for {costume}"
+            rows.append((name, costume, mark, note))
+
+        w = max(len(r[0]) for r in rows) if rows else 0
+        c = max(len(r[1]) for r in rows) if rows else 0
+        for name, costume, mark, note in rows:
+            logger.info(f"  {mark} {name:<{w}}  gives  {costume:<{c}}   {note}")
+
+        logger.info("")
+        missing = sorted({r[1] for r in rows if r[1] not in held})
+        if not missing:
+            logger.info(f"  All {len(held)} costume(s) received.")
+        else:
+            logger.info(f"  {len(held)} of {len(rows)} received; still out: "
+                        + ", ".join(missing))
+        # Only worth saying when a costume can be absent, which is the one
+        # mode that allows it.
+        if mode == "completely_random":
+            unused = [n for n in D.LEVEL_COSTUME_NAME.values()
+                      if n not in set(lg.level_costume.values())]
+            if unused:
+                logger.info("  Not used by any booth this seed: "
+                            + ", ".join(sorted(unused)))
+
     def _cmd_resync(self):
         """Rebuild everything from the server's item list.
 
@@ -244,6 +333,11 @@ class TazContext(CommonContext):  # type: ignore[misc]
         self.notification_queue = deque(maxlen=200)
         self._known_items = 0
         self._warned_difficulty = False
+        # THE CONNECT GATE, session 24. Set once a disc has been launched from
+        # a .apTAZ and cleared when the slot connects; `missed_connect` makes
+        # the "too late" warning fire once rather than ten times a second.
+        self.awaiting_connect = False
+        self.missed_connect = False
 
     async def server_auth(self, password_requested: bool = False):
         if password_requested and not self.password:
@@ -415,6 +509,93 @@ def update_connection_status(ctx: TazContext, status: bool):
     ctx.is_connected_to_game = status
 
 
+_ARGS: list = []
+
+
+async def _patch_and_launch(ctx: TazContext, patch_file: str) -> None:
+    """Patch (or find) the playable disc, start PCSX2, and arm the gate.
+
+    A `.bin` handed to us directly is just launched -- that is the second
+    double-click, and the file association may be on either extension.
+    """
+    from . import TazWorld
+    from .patch_launch import launch, patch_and_run, pcsx2
+
+    try:
+        if patch_file.lower().endswith(".bin"):
+            launch(pcsx2(TazWorld.settings), patch_file)
+        else:
+            await patch_and_run(ctx, patch_file, TazWorld.settings)
+    except Exception as exc:                                # noqa: BLE001
+        logger.error("Could not start the game: %s", exc)
+        logger.debug(traceback.format_exc())
+        return
+
+    _arm_connect_gate(ctx)
+
+
+def _arm_connect_gate(ctx: TazContext) -> None:
+    """Say the warning, and set the poll loop watching for it being ignored.
+
+    THE GATE. Caleb, session 24: connecting after the Choose Language screen
+    breaks the run, so this is not advice. `ctx.awaiting_connect` makes
+    `_check_connect_gate` complain by name if the game reaches the main menu
+    first -- which is the one moment the client can tell that the language
+    screen went past unconnected, because `at_main_menu` cannot be true
+    before it.
+
+    A FUNCTION BECAUSE THERE ARE TWO WAYS IN. Launching from a `.apTAZ` is
+    one; a COLD BOOT while the slot is unconnected is the other, and Caleb
+    asked for it in session 25 -- "the client should regive the warning about
+    connecting before choosing a language if they are connecting for a second
+    time from a cold boot". A player who quits the emulator, comes back and
+    boots again is in exactly the state the warning is about, and the first
+    launch's copy of it scrolled away hours ago.
+
+    Idempotent, so the two ways in cannot say it twice: the `.apTAZ` path arms
+    the gate BEFORE PCSX2 has finished starting, and the cold-boot detector
+    fires when it comes alive a moment later. Without this guard that is the
+    duplicate warning of note 2 all over again, by another route.
+    """
+    from .patch_launch import CONNECT_FIRST
+
+    if getattr(ctx, "awaiting_connect", False):
+        return
+    ctx.awaiting_connect = True
+    ctx.missed_connect = False
+    # SAID ONCE, IN RED. It used to also go through `logger.info`, as a hedge
+    # in case the print_json path was unavailable -- but `_say_red` already
+    # falls back to the logger itself when that happens, so the hedge only
+    # ever fired when it was not needed. Caleb, session 25: "the red one is
+    # enough". A warning printed twice reads as a bug in the client, which is
+    # the opposite of what a warning is for.
+    _say_red(ctx, CONNECT_FIRST)
+
+
+def _cold_boot(ctx: TazContext, connected: bool) -> bool:
+    """Did the game just come up with this client not authed to a slot?
+
+    Three things, and it is a TRANSITION rather than a state -- the poll loop
+    runs ten times a second and "the game is running and we are not connected"
+    is true on every one of them.
+
+      the game is reachable now            `connected`
+      it was not on the last pass          `is_connected_to_game` still False
+      this client has no slot              `ctx.slot is None`
+
+    The third is what keeps the warning off everybody it does not apply to. A
+    player who is already connected sees nothing when they reboot mid-session,
+    and neither does one whose emulator hiccups; the one who DOES see it is
+    the one Caleb described -- back for a second sitting, game booting, client
+    not connected yet, about to walk into the language screen.
+
+    A function rather than three terms inline so the harness can ask it all
+    four ways round without a client, an emulator or a server.
+    """
+    return bool(connected and not ctx.is_connected_to_game
+                and getattr(ctx, "slot", None) is None)
+
+
 async def pcsx2_sync_task(ctx: TazContext):
     # The GUI is built on another thread, so the map is attached from here --
     # the first tick that finds an interface gets it.
@@ -438,8 +619,15 @@ async def pcsx2_sync_task(ctx: TazContext):
                 await asyncio.sleep(1)
                 continue
             connected = ctx.logic.game.alive()
+            # ASKED BEFORE `update_connection_status`, because that call is
+            # what moves `is_connected_to_game` and there would be nothing
+            # left to compare against afterwards.
+            cold = _cold_boot(ctx, connected)
             update_connection_status(ctx, connected)
+            if cold:
+                _arm_connect_gate(ctx)
             if connected:
+                _check_connect_gate(ctx)
                 await _handle_ready(ctx)
             else:
                 await _handle_not_ready(ctx)
@@ -458,6 +646,40 @@ async def pcsx2_sync_task(ctx: TazContext):
             else:
                 logger.error(traceback.format_exc())
             await asyncio.sleep(3)
+
+
+def _check_connect_gate(ctx: TazContext) -> None:
+    """Nag until the slot is connected, and say so LOUDLY if it is too late.
+
+    `at_main_menu()` is the signal, and it is the right one for a reason
+    `game.py` records: before the menu -- the boot logos, the Choose Language
+    screen -- no level has been built, so Taz has no state to read and the
+    check cannot be true early. So the first time it IS true, the language
+    screen has been passed; if the slot is still not connected at that moment,
+    the run is already wrong and saying it later would be no use.
+    """
+    if not getattr(ctx, "awaiting_connect", False):
+        return
+    if ctx.slot is not None:                       # connected and authed
+        ctx.awaiting_connect = False
+        ctx.missed_connect = False
+        logger.info("Connected before the language screen. You are good to "
+                    "go -- choose English and play.")
+        return
+    try:
+        past = ctx.logic.game.at_main_menu()
+    except Exception:                                       # noqa: BLE001
+        return
+    if past and not getattr(ctx, "missed_connect", False):
+        ctx.missed_connect = True
+        _say_red(ctx,
+                 "YOU ARE PAST THE LANGUAGE SCREEN AND NOT CONNECTED. Close "
+                 "PCSX2, connect this client to your Archipelago server, and "
+                 "boot the game again from COLD -- not from a save state. "
+                 "Playing on from here would leave the slot un-set-up for the "
+                 "whole run.")
+        logger.error("Not connected, and the game is already at the main "
+                     "menu. Connect, then boot again from cold.")
 
 
 def _attach_map(ctx: TazContext) -> None:
@@ -481,6 +703,11 @@ def _attach_map(ctx: TazContext) -> None:
         return
     try:
         import os
+        # HERE, not at the top of the file. See the note over the imports:
+        # map_view pulls in kivy, and kvui must win that race. By the time
+        # this runs the GUI is already up, so kvui is long since loaded and
+        # this is just a module import.
+        from . import map_view as MV
         data = MV.load_maps()
         if not data or not MV.KIVY:
             ctx._map_failed = True
@@ -639,8 +866,30 @@ async def _handle_not_ready(ctx: TazContext):
     await asyncio.sleep(3)
 
 
-def launch_client():
+def launch_client(*args):
     Utils.init_logging("Taz Client")
+
+    # THE MEASUREMENT FILE, opened before anything can want to write to it.
+    #
+    # `init_logging` above puts the ROOT logger at INFO, and the "Client"
+    # logger this world logs through inherits that -- so every `log.debug`
+    # in the world is dropped inside `isEnabledFor`, before any handler is
+    # consulted. That is not a filtered line in a file somewhere; it is a
+    # line that was never written at all, and several rounds of "read the
+    # debug log" were spent against a file that has never had one in it.
+    #
+    # `notify.diag` is a separate logger with `propagate` off and its own
+    # handler, so it cannot be swallowed by the root's level and cannot leak
+    # into the player's window. One file, overwritten per session, named so
+    # it sorts next to the client's own log.
+    #
+    # Deliberately NOT behind a flag. A diagnostic that has to be switched on
+    # is a diagnostic that is off on the run that mattered.
+    try:
+        N.start_diagnostics(
+            os.path.join(Utils.user_path("logs"), "Taz Diagnostics.txt"))
+    except Exception:                                       # noqa: BLE001
+        pass
 
     async def main(args):
         multiprocessing.freeze_support()
@@ -666,6 +915,15 @@ def launch_client():
             ctx.run_gui()
         ctx.run_cli()
 
+        # THE PATCH, if we were opened on a .apTAZ. Started before the sync
+        # loop and awaited, because there is nothing for the emulator poll to
+        # find until PCSX2 is running -- and because a failure here has to be
+        # the last thing in the log rather than buried under connector chatter.
+        patch_file = getattr(args, "patch_file", None) or (
+            _ARGS[0] if _ARGS else None)
+        if patch_file:
+            await _patch_and_launch(ctx, patch_file)
+
         # Started before the wait, and before anything blocks: the emulator
         # poll has to run whether or not a server connection exists yet.
         ctx.sync_task = asyncio.create_task(pcsx2_sync_task(ctx),
@@ -675,7 +933,16 @@ def launch_client():
         if ctx.sync_task:
             await asyncio.wait([ctx.sync_task], timeout=5)
 
+    # THE DOUBLE-CLICKED FILE arrives two ways and both have to work: as
+    # `args` from `LauncherComponents` when the launcher matched the suffix,
+    # and on the command line when the file association starts the client
+    # directly. Neither is more real than the other, so both are read.
+    global _ARGS
+    _ARGS = [a for a in args if isinstance(a, str) and a.lower().endswith(
+        (".aptaz", ".bin"))]
     parser = get_base_parser()
+    parser.add_argument("patch_file", default="", type=str, nargs="?",
+                        help="a .apTAZ to patch and play")
     args, _ = parser.parse_known_args()
     asyncio.run(main(args))
 

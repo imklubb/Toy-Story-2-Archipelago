@@ -89,9 +89,27 @@ def check(path, expect_version=None):
                f"the version inside matches the source ({expect_version})",
                version)
 
-        # A world with no client is a world nobody can play.
-        for needed in ("client.py", "game.py", "logic.py", "TazClient.py"):
+        # A world with no client is a world nobody can play. `costume_data`
+        # replaced `costume_inject` on this list in session 26: the injector
+        # was deleted with the runtime patching it existed for, and its
+        # tombstone went with it, so requiring the tombstone failed every
+        # verify. `costume_data.py` earns the slot for a better reason than
+        # the tombstone did -- `taz_elf.py check` reads COSTUME_ROWS out of
+        # it and compares all 44 words against the executable's own tables,
+        # so a zip without it is a zip whose costume machinery is unchecked.
+        for needed in ("client.py", "game.py", "logic.py", "TazClient.py",
+                       "costume_data.py"):
             ok(f"{PACKAGE}/{needed}" in names, f"{needed} is present")
+        # SESSION 27. The disc manifest is how a re-mastered image is
+        # recognised at all; without it the client falls back to the
+        # whole-file hash and every converted disc is refused. It is a
+        # generated file, so it is exactly the kind that goes missing.
+        ok(f"{PACKAGE}/data/taz_disc_manifest.json" in names,
+           "the disc manifest is present -- without it a converted image "
+           "cannot be recognised and the client says so")
+        ok(f"{PACKAGE}/costume_inject.py" not in names,
+           "costume_inject.py is NOT in the zip -- the runtime injector went "
+           "in session 25 and its tombstone in 26")
 
         size = os.path.getsize(path)
         print(f"        {len(names)} files, {size / 1e6:.1f} MB")
@@ -115,27 +133,109 @@ def build(out_path):
     return check(out_path, expect_version=version), version
 
 
+# Where a built .apworld has to LAND to be the one the client runs. Session
+# 27 lost an hour to this: the source tree was edited, the suites were green,
+# and the file browser kept showing the OLD title -- because Archipelago was
+# executing `custom_worlds/tazwanted.apworld`, which no edit to `worlds/`
+# touches. The player's own traceback had said so all along:
+#
+#     File "C:\ProgramData\Archipelago\custom_worlds\tazwanted.apworld\
+#           tazwanted\__init__.py", line 272, in validate
+#
+# A build step that stops one directory short of where the code is read from
+# is a build step that lets you test the last release by accident.
+INSTALL_GUESSES = (
+    r"C:\ProgramData\Archipelago\custom_worlds",
+    os.path.expanduser(r"~\Archipelago\custom_worlds"),
+    os.path.expanduser("~/Archipelago/custom_worlds"),
+)
+
+
+def install_dir(given):
+    """Where to put it. Explicit wins; otherwise the first one that EXISTS.
+
+    Never creates the directory. A missing `custom_worlds` means Archipelago
+    is somewhere else, and silently making one would put the apworld
+    somewhere nothing reads -- which is the exact failure this exists to
+    prevent, one level further out.
+    """
+    if given:
+        if not os.path.isdir(given):
+            raise SystemExit(f"    --install {given} is not a directory")
+        return given
+    for cand in INSTALL_GUESSES:
+        if os.path.isdir(cand):
+            return cand
+    raise SystemExit(
+        "    could not find Archipelago's custom_worlds. Looked in:\n      "
+        + "\n      ".join(INSTALL_GUESSES)
+        + "\n    Pass it: --install \"<path>\\custom_worlds\"")
+
+
+def install(built, given=None):
+    """Copy the built apworld over the one the client actually loads."""
+    import shutil
+    dest_dir = install_dir(given)
+    dest = os.path.join(dest_dir, os.path.basename(built))
+    before = os.path.getsize(dest) if os.path.exists(dest) else None
+    shutil.copy2(built, dest)
+    print(f"\n  installed -> {dest}")
+    if before is None:
+        print("             (was not there before)")
+    elif before != os.path.getsize(dest):
+        print(f"             (replaced {before:,} bytes with "
+              f"{os.path.getsize(dest):,})")
+    else:
+        print(f"             (replaced a file of the same size, "
+              f"{before:,} bytes -- check this is really the new build)")
+    print("\n  RESTART THE CLIENT. Archipelago reads apworlds at startup, so "
+          "a client that was\n  already open is still running the old one.")
+    return dest
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("verify", nargs="?", help="an .apworld to check instead")
+    # `build_apworld.py <path>` and `build_apworld.py verify <path>` both
+    # work. The positional is the PATH, but it is named `verify`, so the
+    # obvious reading of the help text -- that `verify` is a verb -- gets an
+    # "unrecognized arguments" error at exactly the moment somebody is trying
+    # to find out which build is installed. Accept the word and drop it.
+    ap.add_argument("verify", nargs="*", metavar="APWORLD",
+                    help="an .apworld to check instead of building")
     ap.add_argument("--out", default=os.path.join(ROOT, "dist",
                                                   f"{PACKAGE}.apworld"))
+    ap.add_argument("--install", nargs="?", const="", default=None,
+                    metavar="CUSTOM_WORLDS",
+                    help="after building, copy it over the .apworld the "
+                         "client actually loads. With no path, finds "
+                         "Archipelago's custom_worlds itself.")
     args = ap.parse_args()
 
-    if args.verify:
-        if not os.path.exists(args.verify):
-            print(f"    no such file: {args.verify}")
+    targets = [a for a in args.verify if a.lower() != "verify"]
+    if len(targets) > 1:
+        print(f"    one .apworld at a time, got {len(targets)}")
+        return 2
+    if targets:
+        target = targets[0]
+        if not os.path.exists(target):
+            print(f"    no such file: {target}")
             return 2
-        print(f"\n  checking {args.verify}\n")
-        bad = check(args.verify)
+        print(f"\n  checking {target}\n")
+        bad = check(target)
     else:
         if not os.path.isdir(WORLD):
             print(f"    no world at {WORLD}")
             return 2
         bad, version = build(args.out)
         if not bad:
+            # INSTALL ONLY A CLEAN BUILD. `check` is the thing that says the
+            # zip is shippable, so a failed check must not reach the folder
+            # the client loads from -- otherwise the next run tests a build
+            # this script already refused.
+            if args.install is not None:
+                install(args.out, args.install or None)
             print(f"\n  Ready. Attach this to the {version} release.")
 
     print()

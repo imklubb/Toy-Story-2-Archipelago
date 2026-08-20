@@ -43,6 +43,37 @@ class GameMode(Choice):
     default = 0
 
 
+# --- Costumes ---------------------------------------------------------------
+
+class RandomCostumes(Choice):
+    """Shuffle which costume each level's phone booth gives you.
+
+    Off keeps the game as it shipped: each level gives its own costume.
+
+    1 for 1 shuffles them so that every costume still appears exactly once,
+    and no level keeps its own. You still find all eleven, they are just
+    somewhere else.
+
+    Completely Random picks each level's costume independently. A costume can
+    turn up at two booths, or not appear in the seed at all, and a level can
+    keep its own by chance.
+
+    Beating a catcher costs Taz whatever he is wearing, so a level's catchers
+    need that level's costume either way -- shuffling changes which item that
+    is, not how many checks there are.
+
+    The costumes are put on the disc when you patch it, so they are simply
+    part of the game -- no loading, no stutter, and nothing built while you
+    play. Whatever you pick here, you patch your own dump the same way; this
+    only decides what the patch writes.
+    """
+    display_name = "Random Costumes"
+    option_off = 0
+    option_1_for_1 = 1
+    option_completely_random = 2
+    default = 0
+
+
 # --- Open Mode --------------------------------------------------------------
 
 class StartingLevels(Range):
@@ -366,6 +397,11 @@ class NoSpinningTrap(_Weight):
     display_name = "No Spinning Trap Weight"
 
 
+class SlipperyTrap(_Weight):
+    """Whoa! Taz no good on ice!"""
+    display_name = "Slippery Trap Weight"
+
+
 class CostumeStripTrap(_Weight):
     """hey! I was wearing that!"""
     display_name = "Costume Strip Trap Weight"
@@ -461,6 +497,7 @@ class VoidOutAmnesty(Range):
 @dataclass
 class TazOptions(PerGameCommonOptions):
     game_mode: GameMode
+    random_costumes: RandomCostumes
 
     starting_levels: StartingLevels
     goal_conditions: GoalConditions
@@ -494,6 +531,7 @@ class TazOptions(PerGameCommonOptions):
     hiccup: HiccupTrap
     no_spinning: NoSpinningTrap
     costume_strip: CostumeStripTrap
+    slippery: SlipperyTrap
 
     in_game_text: InGameTextClient
     local_filler: LocalFiller
@@ -510,6 +548,7 @@ def _groups():
         return []
     return [
     OptionGroup("Game Mode", [GameMode]),
+    OptionGroup("Costumes", [RandomCostumes]),
     OptionGroup("Open Mode", [
         StartingLevels, GoalConditions, WantedPostersPoolOpen,
         WantedPostersGoal, DefeatedBosses,
@@ -526,7 +565,7 @@ def _groups():
     ]),
     OptionGroup("Traps", [
         TrapPercent, DynamiteTrap, SquashTrap, ElectrocuteTrap,
-        HiccupTrap, NoSpinningTrap, CostumeStripTrap,
+        HiccupTrap, NoSpinningTrap, CostumeStripTrap, SlipperyTrap,
     ]),
     OptionGroup("Quality of Life", [InGameTextClient, LocalFiller]),
     OptionGroup("Death Link", [
@@ -542,6 +581,7 @@ option_groups = _groups()
 # so they are translated here rather than there.
 _NAMED = {
     "game_mode": {0: "open", 1: "linear"},
+    "random_costumes": {0: "off", 1: "one_for_one", 2: "completely_random"},
     "difficulty": {0: "standard", 1: "advanced", 2: "expert"},
 
     "raised_bounty": {0: "off", 1: "low", 2: "medium", 3: "high"},
@@ -549,12 +589,13 @@ _NAMED = {
 }
 for _k in ("chili_pepper", "burp_can", "invisibility", "bubble_gum",
            "dynamite", "squash",
-           "electrocute", "hiccup", "no_spinning", "costume_strip"):
+           "electrocute", "hiccup", "no_spinning", "costume_strip",
+           "slippery"):
     _NAMED[_k] = _NAMED["raised_bounty"]
 
 _WEIGHTS = ("raised_bounty", "chili_pepper", "burp_can", "invisibility",
             "bubble_gum", "dynamite", "squash", "electrocute", "hiccup",
-            "no_spinning", "costume_strip")
+            "no_spinning", "costume_strip", "slippery")
 
 
 def to_dict(options: TazOptions) -> Dict[str, Any]:

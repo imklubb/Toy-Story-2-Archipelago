@@ -1,0 +1,2379 @@
+{
+ "costumes": {
+  "0x0": {
+   "actors": [
+    "costume\\ninjaeyetex.gif",
+    "costume\\spottypants.bmp",
+    "costume\\shurikan.bmp",
+    "costume\\ninjapants.bmp",
+    "costume\\ninjajacket.bmp",
+    "costume\\bandana.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\tongueline4.bmp",
+    "costume\\ninjaeyebrow.bmp",
+    "costume\\ninjamuzzle02.bmp",
+    "costume\\ninjakatana03.bmp",
+    "costume\\ninjakatana02.bmp",
+    "costume\\ninjakatana01.bmp",
+    "costume\\ninjatoes.bmp",
+    "costume\\bandana.obe",
+    "costume\\ninjabelt.obe",
+    "costume\\ninjakatana.obe",
+    "costume\\tazninja.obe"
+   ],
+   "assets": 20,
+   "bits": [
+    "bandana",
+    "ninjajacket",
+    "ninjapants",
+    "shurikan",
+    "spottypants"
+   ],
+   "bits_missing": [],
+   "home": 10,
+   "name": "ninja",
+   "package": "museum"
+  },
+  "0x1": {
+   "actors": [
+    "costume\\eyeblink3.gif",
+    "costume\\goldnugget03.bmp",
+    "costume\\cowbelt.bmp",
+    "costume\\bullet.bmp",
+    "costume\\banditomask.bmp",
+    "costume\\banditohat.bmp",
+    "costume\\cowboyholsters.bmp",
+    "costume\\cowboybeltbuckle.bmp",
+    "costume\\cowboybelt01.bmp",
+    "costume\\shadesshine.bmp",
+    "costume\\tongueline4.bmp",
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\cowboyhatstar.bmp",
+    "costume\\cowboymoustache01.bmp",
+    "costume\\cowboystubble01.bmp",
+    "costume\\tazstubblecowboy.obe",
+    "costume\\cowboyhat.obe",
+    "costume\\cowboymask.obe",
+    "costume\\cowboymoustache.obe",
+    "costume\\cowboybelt.obe"
+   ],
+   "assets": 25,
+   "bits": [
+    "banditohat",
+    "banditomask",
+    "bullet",
+    "cowbelt",
+    "goldnugget03"
+   ],
+   "bits_missing": [],
+   "home": 16,
+   "name": "cowboy",
+   "package": "grandc"
+  },
+  "0x3": {
+   "actors": [
+    "costume\\spottypants.bmp",
+    "costume\\snowbit03.bmp",
+    "costume\\snowbit02.bmp",
+    "costume\\snowbit01.bmp",
+    "costume\\rednose.bmp",
+    "costume\\iceantlers1.bmp",
+    "costume\\icerednose.obe",
+    "costume\\iceantlers.obe"
+   ],
+   "assets": 8,
+   "bits": [
+    "rednose",
+    "snowbit01",
+    "snowbit02",
+    "snowbit03",
+    "spottypants"
+   ],
+   "bits_missing": [],
+   "home": 3,
+   "name": "reindeer",
+   "package": "zoohub"
+  },
+  "0x5": {
+   "actors": [
+    "costume\\eyeblink3.gif",
+    "costume\\waterfall13.bmp",
+    "costume\\starfish.bmp",
+    "costume\\raybanspecs.bmp",
+    "costume\\goldnugget03.bmp",
+    "costume\\fishyellow.bmp",
+    "costume\\aquatrunks.bmp",
+    "costume\\shades_aqua01.tga",
+    "costume\\mtweety_tube01.bmp",
+    "costume\\tongueline4.bmp",
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\shorts64_2.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\aquasurfboard.obe",
+    "costume\\tazaquasurfer.obe",
+    "costume\\aquashades.obe"
+   ],
+   "assets": 20,
+   "bits": [
+    "aquatrunks",
+    "fishyellow",
+    "goldnugget03",
+    "raybanspecs",
+    "starfish"
+   ],
+   "bits_missing": [],
+   "home": 6,
+   "name": "aquasurfer",
+   "package": "aqua"
+  },
+  "0x6": {
+   "actors": [
+    "costume\\eyeblink3.gif",
+    "costume\\beatbox01.bmp",
+    "costume\\beatbox13.bmp",
+    "costume\\beatbox12.bmp",
+    "costume\\beatbox11.bmp",
+    "costume\\beatbox10.bmp",
+    "costume\\beatbox09.bmp",
+    "costume\\beatbox08.bmp",
+    "costume\\beatbox07.bmp",
+    "costume\\beatbox06a.bmp",
+    "costume\\beatbox06.bmp",
+    "costume\\beatbox05.bmp",
+    "costume\\beatbox04.bmp",
+    "costume\\beatbox03.bmp",
+    "costume\\beatbox02.bmp",
+    "costume\\beatboxequal.gif",
+    "costume\\spottypants.bmp",
+    "costume\\sneaker.bmp",
+    "costume\\jordan.bmp",
+    "costume\\blaccap.bmp",
+    "costume\\basketball.bmp",
+    "costume\\record.bmp",
+    "costume\\mtweety_bar01.bmp",
+    "costume\\gramarmcor2.bmp",
+    "costume\\mtweety_tube01.bmp",
+    "costume\\gblaster_table01.bmp",
+    "costume\\hutposts.bmp",
+    "costume\\hutwood.bmp",
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\eyetex3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\tongueline4.bmp",
+    "costume\\basketballshirt_04.bmp",
+    "costume\\basketballshirt_03.bmp",
+    "costume\\basketballshirt_02.bmp",
+    "costume\\basketballshirt_01.bmp",
+    "costume\\baseballlogo3.bmp",
+    "costume\\tazrappa.obe",
+    "costume\\baseballcap.obe",
+    "costume\\dex.obe"
+   ],
+   "assets": 43,
+   "bits": [
+    "basketball",
+    "blaccap",
+    "jordan",
+    "sneaker",
+    "spottypants"
+   ],
+   "bits_missing": [],
+   "home": 9,
+   "name": "rapper",
+   "package": "deptstr"
+  },
+  "0x7": {
+   "actors": [
+    "costume\\wolfeyetex.gif",
+    "costume\\werepants.bmp",
+    "costume\\toothy.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\othereyeball.bmp",
+    "costume\\eyeball.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\wolftongueline.bmp",
+    "costume\\wolfteeth1.bmp",
+    "costume\\wolfmuzzlestubble.bmp",
+    "costume\\wolffingers.bmp",
+    "costume\\wolfeyebrow.bmp",
+    "costume\\wolfbodytoes.bmp",
+    "costume\\wolfbodyeyebrow.bmp",
+    "costume\\tazwerewolf.obe"
+   ],
+   "assets": 16,
+   "bits": [
+    "eyeball",
+    "othereyeball",
+    "spottypants",
+    "toothy",
+    "werepants"
+   ],
+   "bits_missing": [],
+   "home": 14,
+   "name": "werewolf",
+   "package": "ghost"
+  },
+  "0x9": {
+   "actors": [
+    "costume\\spottypants.bmp",
+    "costume\\necklace.bmp",
+    "costume\\indyhat.bmp",
+    "costume\\diamond02.bmp",
+    "costume\\adder.bmp",
+    "costume\\indyhatband.bmp",
+    "costume\\indywhip02.bmp",
+    "costume\\indywhip01.bmp",
+    "costume\\indywhip03.bmp",
+    "costume\\indywhip.obe",
+    "costume\\indyhat.obe",
+    "costume\\indy_flyinghatobject.obe"
+   ],
+   "assets": 12,
+   "bits": [
+    "adder",
+    "diamond",
+    "indyhat",
+    "necklace",
+    "spottypants"
+   ],
+   "bits_missing": [
+    "diamond"
+   ],
+   "home": 15,
+   "name": "indy",
+   "package": "goldmine"
+  },
+  "0xA": {
+   "actors": [
+    "costume\\eyeblink3.gif",
+    "costume\\tarzanpants.bmp",
+    "costume\\tarzanbra.bmp",
+    "costume\\leaftree.bmp",
+    "costume\\leafgreen.bmp",
+    "costume\\caterpillar.bmp",
+    "costume\\elephanteye.bmp",
+    "costume\\elephanttoes.bmp",
+    "costume\\elephantwrinkles.bmp",
+    "costume\\tongueline4.bmp",
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\tarzanloincloth01.bmp",
+    "costume\\tarzanloincloth02.bmp",
+    "costume\\tarzanloincloth03.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\taztarzan.obe",
+    "costume\\elephant.obe"
+   ],
+   "assets": 21,
+   "bits": [
+    "caterpillar",
+    "leafgreen",
+    "leaftree",
+    "tarzanbra",
+    "tarzanpants"
+   ],
+   "bits_missing": [],
+   "home": 18,
+   "name": "tarzan",
+   "package": "tazhub"
+  },
+  "0xB": {
+   "actors": [
+    "costume\\eyeblink3.gif",
+    "costume\\spottypants.bmp",
+    "costume\\snowjoke.bmp",
+    "costume\\snowbit03.bmp",
+    "costume\\skigogs.bmp",
+    "costume\\beanie.bmp",
+    "costume\\snowboardhat01.bmp",
+    "costume\\snowboardhat02.bmp",
+    "costume\\crashhelmetvisor01.tga",
+    "costume\\tongueline4.bmp",
+    "costume\\safaripack_straps01.bmp",
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\snowboardboard01.bmp",
+    "costume\\snowboardvisor01.bmp",
+    "costume\\tazsnowboarder.obe",
+    "costume\\snowboardgoggles.obe",
+    "costume\\snowboardhat.obe",
+    "costume\\snowboard.obe",
+    "costume\\snowball.obe"
+   ],
+   "assets": 24,
+   "bits": [
+    "beanie",
+    "skigogs",
+    "snowbit03",
+    "snowjoke",
+    "spottypants"
+   ],
+   "bits_missing": [],
+   "home": 4,
+   "name": "snowboarder",
+   "package": "icedome"
+  },
+  "0xC": {
+   "actors": [
+    "costume\\eyeblink3.gif",
+    "costume\\swatshades.bmp",
+    "costume\\swatbackpack.bmp",
+    "costume\\cheese.bmp",
+    "costume\\capswat.bmp",
+    "costume\\barmpad.bmp",
+    "costume\\mtweety_bar01.bmp",
+    "costume\\cheesegun_stock01.bmp",
+    "costume\\cheesegun_case01.bmp",
+    "costume\\cheesegun_barrel01.bmp",
+    "costume\\swatkevlarstraps02.bmp",
+    "costume\\swatkevlarstraps01.bmp",
+    "costume\\swatkevlar01.bmp",
+    "costume\\elbowpad02.bmp",
+    "costume\\elbowpad03.bmp",
+    "costume\\shadesshine.bmp",
+    "costume\\tongueline4.bmp",
+    "costume\\safaripack_straps01.bmp",
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\swatcaplogo.bmp",
+    "costume\\swatbpackseam.bmp",
+    "costume\\swatbpackopen03.bmp",
+    "costume\\swatbpackopen02.bmp",
+    "costume\\swatbpackopen.bmp",
+    "costume\\swatbeltbuckle.bmp",
+    "costume\\swattaz.obe",
+    "costume\\swatbelt.obe",
+    "costume\\swatcap.obe",
+    "costume\\swatelbowpadl.obe",
+    "costume\\swatelbowpadr.obe",
+    "costume\\swatshades.obe",
+    "costume\\swatbackpack.obe",
+    "costume\\swatcheesegun.obe"
+   ],
+   "assets": 38,
+   "bits": [
+    "barmpad",
+    "capswat",
+    "cheese",
+    "swatbackpack",
+    "swatshades"
+   ],
+   "bits_missing": [],
+   "home": 11,
+   "name": "swat",
+   "package": "contruct"
+  },
+  "0xD": {
+   "actors": [
+    "costume\\eyeblink3.gif",
+    "costume\\yellacap.bmp",
+    "costume\\thawk.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\rarmpad.bmp",
+    "costume\\larmpad.bmp",
+    "costume\\skatercap02.bmp",
+    "costume\\skaterboard02.bmp",
+    "costume\\liftmag2.bmp",
+    "costume\\skaterwheel01.bmp",
+    "costume\\elbowpad01.bmp",
+    "costume\\elbowpad02.bmp",
+    "costume\\tongueline4.bmp",
+    "costume\\safaripack_straps01.bmp",
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\tazskater.obe",
+    "costume\\skaterelbowpadl.obe",
+    "costume\\skaterelbowpadr.obe",
+    "costume\\skaterskateboard.obe",
+    "costume\\skaterbaseballcap.obe"
+   ],
+   "assets": 25,
+   "bits": [
+    "larmpad",
+    "rarmpad",
+    "spottypants",
+    "thawk",
+    "yellacap"
+   ],
+   "bits_missing": [],
+   "home": 5,
+   "name": "skater",
+   "package": "safari"
+  }
+ },
+ "levels": {
+  "10": "museum",
+  "11": "contruct",
+  "14": "ghost",
+  "15": "goldmine",
+  "16": "grandc",
+  "18": "tazhub",
+  "3": "zoohub",
+  "4": "icedome",
+  "5": "safari",
+  "6": "aqua",
+  "9": "deptstr"
+ },
+ "matrix": {
+  "0x0/10": {
+   "alias_clash": [],
+   "bytes": 278528,
+   "collisions": [
+    "costume\\bandana.bmp",
+    "costume\\bandana.obe",
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\ninjabelt.obe",
+    "costume\\ninjaeyebrow.bmp",
+    "costume\\ninjaeyetex.gif",
+    "costume\\ninjajacket.bmp",
+    "costume\\ninjakatana.obe",
+    "costume\\ninjakatana01.bmp",
+    "costume\\ninjakatana02.bmp",
+    "costume\\ninjakatana03.bmp",
+    "costume\\ninjamuzzle02.bmp",
+    "costume\\ninjapants.bmp",
+    "costume\\ninjatoes.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\shurikan.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tazninja.obe",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "ninja",
+   "level": 10,
+   "sectors": 136,
+   "vanilla": true
+  },
+  "0x0/11": {
+   "alias_clash": [],
+   "bytes": 278528,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "ninja",
+   "level": 11,
+   "sectors": 136,
+   "vanilla": false
+  },
+  "0x0/14": {
+   "alias_clash": [],
+   "bytes": 278528,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "ninja",
+   "level": 14,
+   "sectors": 136,
+   "vanilla": false
+  },
+  "0x0/15": {
+   "alias_clash": [],
+   "bytes": 278528,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "ninja",
+   "level": 15,
+   "sectors": 136,
+   "vanilla": false
+  },
+  "0x0/16": {
+   "alias_clash": [],
+   "bytes": 278528,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "ninja",
+   "level": 16,
+   "sectors": 136,
+   "vanilla": false
+  },
+  "0x0/18": {
+   "alias_clash": [],
+   "bytes": 278528,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "ninja",
+   "level": 18,
+   "sectors": 136,
+   "vanilla": false
+  },
+  "0x0/3": {
+   "alias_clash": [],
+   "bytes": 278528,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "ninja",
+   "level": 3,
+   "sectors": 136,
+   "vanilla": false
+  },
+  "0x0/4": {
+   "alias_clash": [],
+   "bytes": 278528,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "ninja",
+   "level": 4,
+   "sectors": 136,
+   "vanilla": false
+  },
+  "0x0/5": {
+   "alias_clash": [],
+   "bytes": 278528,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "ninja",
+   "level": 5,
+   "sectors": 136,
+   "vanilla": false
+  },
+  "0x0/6": {
+   "alias_clash": [],
+   "bytes": 278528,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "ninja",
+   "level": 6,
+   "sectors": 136,
+   "vanilla": false
+  },
+  "0x0/9": {
+   "alias_clash": [],
+   "bytes": 278528,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "ninja",
+   "level": 9,
+   "sectors": 136,
+   "vanilla": false
+  },
+  "0x1/10": {
+   "alias_clash": [],
+   "bytes": 313344,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "cowboy",
+   "level": 10,
+   "sectors": 153,
+   "vanilla": false
+  },
+  "0x1/11": {
+   "alias_clash": [],
+   "bytes": 313344,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\shadesshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "cowboy",
+   "level": 11,
+   "sectors": 153,
+   "vanilla": false
+  },
+  "0x1/14": {
+   "alias_clash": [],
+   "bytes": 313344,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp"
+   ],
+   "costume": "cowboy",
+   "level": 14,
+   "sectors": 153,
+   "vanilla": false
+  },
+  "0x1/15": {
+   "alias_clash": [],
+   "bytes": 313344,
+   "collisions": [],
+   "costume": "cowboy",
+   "level": 15,
+   "sectors": 153,
+   "vanilla": false
+  },
+  "0x1/16": {
+   "alias_clash": [],
+   "bytes": 313344,
+   "collisions": [
+    "costume\\banditohat.bmp",
+    "costume\\banditomask.bmp",
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\bullet.bmp",
+    "costume\\cowbelt.bmp",
+    "costume\\cowboybelt.obe",
+    "costume\\cowboybelt01.bmp",
+    "costume\\cowboybeltbuckle.bmp",
+    "costume\\cowboyhat.obe",
+    "costume\\cowboyhatstar.bmp",
+    "costume\\cowboyholsters.bmp",
+    "costume\\cowboymask.obe",
+    "costume\\cowboymoustache.obe",
+    "costume\\cowboymoustache01.bmp",
+    "costume\\cowboystubble01.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\goldnugget03.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\shadesshine.bmp",
+    "costume\\tazstubblecowboy.obe",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "cowboy",
+   "level": 16,
+   "sectors": 153,
+   "vanilla": true
+  },
+  "0x1/18": {
+   "alias_clash": [],
+   "bytes": 313344,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "cowboy",
+   "level": 18,
+   "sectors": 153,
+   "vanilla": false
+  },
+  "0x1/3": {
+   "alias_clash": [],
+   "bytes": 313344,
+   "collisions": [],
+   "costume": "cowboy",
+   "level": 3,
+   "sectors": 153,
+   "vanilla": false
+  },
+  "0x1/4": {
+   "alias_clash": [],
+   "bytes": 313344,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "cowboy",
+   "level": 4,
+   "sectors": 153,
+   "vanilla": false
+  },
+  "0x1/5": {
+   "alias_clash": [],
+   "bytes": 313344,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "cowboy",
+   "level": 5,
+   "sectors": 153,
+   "vanilla": false
+  },
+  "0x1/6": {
+   "alias_clash": [],
+   "bytes": 313344,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\goldnugget03.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "cowboy",
+   "level": 6,
+   "sectors": 153,
+   "vanilla": false
+  },
+  "0x1/9": {
+   "alias_clash": [],
+   "bytes": 313344,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "cowboy",
+   "level": 9,
+   "sectors": 153,
+   "vanilla": false
+  },
+  "0x3/10": {
+   "alias_clash": [],
+   "bytes": 47104,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "reindeer",
+   "level": 10,
+   "sectors": 23,
+   "vanilla": false
+  },
+  "0x3/11": {
+   "alias_clash": [],
+   "bytes": 47104,
+   "collisions": [],
+   "costume": "reindeer",
+   "level": 11,
+   "sectors": 23,
+   "vanilla": false
+  },
+  "0x3/14": {
+   "alias_clash": [],
+   "bytes": 47104,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "reindeer",
+   "level": 14,
+   "sectors": 23,
+   "vanilla": false
+  },
+  "0x3/15": {
+   "alias_clash": [],
+   "bytes": 47104,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "reindeer",
+   "level": 15,
+   "sectors": 23,
+   "vanilla": false
+  },
+  "0x3/16": {
+   "alias_clash": [],
+   "bytes": 47104,
+   "collisions": [],
+   "costume": "reindeer",
+   "level": 16,
+   "sectors": 23,
+   "vanilla": false
+  },
+  "0x3/18": {
+   "alias_clash": [],
+   "bytes": 47104,
+   "collisions": [],
+   "costume": "reindeer",
+   "level": 18,
+   "sectors": 23,
+   "vanilla": false
+  },
+  "0x3/3": {
+   "alias_clash": [],
+   "bytes": 47104,
+   "collisions": [
+    "costume\\iceantlers.obe",
+    "costume\\iceantlers1.bmp",
+    "costume\\icerednose.obe",
+    "costume\\rednose.bmp",
+    "costume\\snowbit01.bmp",
+    "costume\\snowbit02.bmp",
+    "costume\\snowbit03.bmp",
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "reindeer",
+   "level": 3,
+   "sectors": 23,
+   "vanilla": true
+  },
+  "0x3/4": {
+   "alias_clash": [],
+   "bytes": 47104,
+   "collisions": [
+    "costume\\snowbit03.bmp",
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "reindeer",
+   "level": 4,
+   "sectors": 23,
+   "vanilla": false
+  },
+  "0x3/5": {
+   "alias_clash": [],
+   "bytes": 47104,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "reindeer",
+   "level": 5,
+   "sectors": 23,
+   "vanilla": false
+  },
+  "0x3/6": {
+   "alias_clash": [],
+   "bytes": 47104,
+   "collisions": [],
+   "costume": "reindeer",
+   "level": 6,
+   "sectors": 23,
+   "vanilla": false
+  },
+  "0x3/9": {
+   "alias_clash": [],
+   "bytes": 47104,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "reindeer",
+   "level": 9,
+   "sectors": 23,
+   "vanilla": false
+  },
+  "0x5/10": {
+   "alias_clash": [],
+   "bytes": 327680,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "aquasurfer",
+   "level": 10,
+   "sectors": 160,
+   "vanilla": false
+  },
+  "0x5/11": {
+   "alias_clash": [],
+   "bytes": 327680,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "aquasurfer",
+   "level": 11,
+   "sectors": 160,
+   "vanilla": false
+  },
+  "0x5/14": {
+   "alias_clash": [],
+   "bytes": 327680,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp"
+   ],
+   "costume": "aquasurfer",
+   "level": 14,
+   "sectors": 160,
+   "vanilla": false
+  },
+  "0x5/15": {
+   "alias_clash": [],
+   "bytes": 327680,
+   "collisions": [],
+   "costume": "aquasurfer",
+   "level": 15,
+   "sectors": 160,
+   "vanilla": false
+  },
+  "0x5/16": {
+   "alias_clash": [],
+   "bytes": 327680,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\goldnugget03.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "aquasurfer",
+   "level": 16,
+   "sectors": 160,
+   "vanilla": false
+  },
+  "0x5/18": {
+   "alias_clash": [],
+   "bytes": 327680,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "aquasurfer",
+   "level": 18,
+   "sectors": 160,
+   "vanilla": false
+  },
+  "0x5/3": {
+   "alias_clash": [],
+   "bytes": 327680,
+   "collisions": [],
+   "costume": "aquasurfer",
+   "level": 3,
+   "sectors": 160,
+   "vanilla": false
+  },
+  "0x5/4": {
+   "alias_clash": [],
+   "bytes": 327680,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "aquasurfer",
+   "level": 4,
+   "sectors": 160,
+   "vanilla": false
+  },
+  "0x5/5": {
+   "alias_clash": [],
+   "bytes": 327680,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "aquasurfer",
+   "level": 5,
+   "sectors": 160,
+   "vanilla": false
+  },
+  "0x5/6": {
+   "alias_clash": [],
+   "bytes": 327680,
+   "collisions": [
+    "costume\\aquashades.obe",
+    "costume\\aquasurfboard.obe",
+    "costume\\aquatrunks.bmp",
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\fishyellow.bmp",
+    "costume\\goldnugget03.bmp",
+    "costume\\mtweety_tube01.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\raybanspecs.bmp",
+    "costume\\shades_aqua01.tga",
+    "costume\\shorts64_2.bmp",
+    "costume\\starfish.bmp",
+    "costume\\tazaquasurfer.obe",
+    "costume\\tongueline4.bmp",
+    "costume\\waterfall13.bmp"
+   ],
+   "costume": "aquasurfer",
+   "level": 6,
+   "sectors": 160,
+   "vanilla": true
+  },
+  "0x5/9": {
+   "alias_clash": [],
+   "bytes": 327680,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\mtweety_tube01.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "aquasurfer",
+   "level": 9,
+   "sectors": 160,
+   "vanilla": false
+  },
+  "0x6/10": {
+   "alias_clash": [],
+   "bytes": 452608,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "rapper",
+   "level": 10,
+   "sectors": 221,
+   "vanilla": false
+  },
+  "0x6/11": {
+   "alias_clash": [],
+   "bytes": 452608,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\mtweety_bar01.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "rapper",
+   "level": 11,
+   "sectors": 221,
+   "vanilla": false
+  },
+  "0x6/14": {
+   "alias_clash": [],
+   "bytes": 452608,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "rapper",
+   "level": 14,
+   "sectors": 221,
+   "vanilla": false
+  },
+  "0x6/15": {
+   "alias_clash": [],
+   "bytes": 452608,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "rapper",
+   "level": 15,
+   "sectors": 221,
+   "vanilla": false
+  },
+  "0x6/16": {
+   "alias_clash": [],
+   "bytes": 452608,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "rapper",
+   "level": 16,
+   "sectors": 221,
+   "vanilla": false
+  },
+  "0x6/18": {
+   "alias_clash": [],
+   "bytes": 452608,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "rapper",
+   "level": 18,
+   "sectors": 221,
+   "vanilla": false
+  },
+  "0x6/3": {
+   "alias_clash": [],
+   "bytes": 452608,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "rapper",
+   "level": 3,
+   "sectors": 221,
+   "vanilla": false
+  },
+  "0x6/4": {
+   "alias_clash": [],
+   "bytes": 452608,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "rapper",
+   "level": 4,
+   "sectors": 221,
+   "vanilla": false
+  },
+  "0x6/5": {
+   "alias_clash": [],
+   "bytes": 452608,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "rapper",
+   "level": 5,
+   "sectors": 221,
+   "vanilla": false
+  },
+  "0x6/6": {
+   "alias_clash": [],
+   "bytes": 452608,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\mtweety_tube01.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "rapper",
+   "level": 6,
+   "sectors": 221,
+   "vanilla": false
+  },
+  "0x6/9": {
+   "alias_clash": [],
+   "bytes": 452608,
+   "collisions": [
+    "costume\\baseballcap.obe",
+    "costume\\baseballlogo3.bmp",
+    "costume\\basketball.bmp",
+    "costume\\basketballshirt_01.bmp",
+    "costume\\basketballshirt_02.bmp",
+    "costume\\basketballshirt_03.bmp",
+    "costume\\basketballshirt_04.bmp",
+    "costume\\beatbox01.bmp",
+    "costume\\beatbox02.bmp",
+    "costume\\beatbox03.bmp",
+    "costume\\beatbox04.bmp",
+    "costume\\beatbox05.bmp",
+    "costume\\beatbox06.bmp",
+    "costume\\beatbox06a.bmp",
+    "costume\\beatbox07.bmp",
+    "costume\\beatbox08.bmp",
+    "costume\\beatbox09.bmp",
+    "costume\\beatbox10.bmp",
+    "costume\\beatbox11.bmp",
+    "costume\\beatbox12.bmp",
+    "costume\\beatbox13.bmp",
+    "costume\\beatboxequal.gif",
+    "costume\\blaccap.bmp",
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\dex.obe",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\gblaster_table01.bmp",
+    "costume\\gramarmcor2.bmp",
+    "costume\\hutposts.bmp",
+    "costume\\hutwood.bmp",
+    "costume\\jordan.bmp",
+    "costume\\mtweety_bar01.bmp",
+    "costume\\mtweety_tube01.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\record.bmp",
+    "costume\\sneaker.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tazrappa.obe",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "rapper",
+   "level": 9,
+   "sectors": 221,
+   "vanilla": true
+  },
+  "0x7/10": {
+   "alias_clash": [],
+   "bytes": 288768,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "werewolf",
+   "level": 10,
+   "sectors": 141,
+   "vanilla": false
+  },
+  "0x7/11": {
+   "alias_clash": [],
+   "bytes": 288768,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp"
+   ],
+   "costume": "werewolf",
+   "level": 11,
+   "sectors": 141,
+   "vanilla": false
+  },
+  "0x7/14": {
+   "alias_clash": [],
+   "bytes": 288768,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\eyeball.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\othereyeball.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tazwerewolf.obe",
+    "costume\\toothy.bmp",
+    "costume\\werepants.bmp",
+    "costume\\wolfbodyeyebrow.bmp",
+    "costume\\wolfbodytoes.bmp",
+    "costume\\wolfeyebrow.bmp",
+    "costume\\wolfeyetex.gif",
+    "costume\\wolffingers.bmp",
+    "costume\\wolfmuzzlestubble.bmp",
+    "costume\\wolfteeth1.bmp",
+    "costume\\wolftongueline.bmp"
+   ],
+   "costume": "werewolf",
+   "level": 14,
+   "sectors": 141,
+   "vanilla": true
+  },
+  "0x7/15": {
+   "alias_clash": [],
+   "bytes": 288768,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "werewolf",
+   "level": 15,
+   "sectors": 141,
+   "vanilla": false
+  },
+  "0x7/16": {
+   "alias_clash": [],
+   "bytes": 288768,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp"
+   ],
+   "costume": "werewolf",
+   "level": 16,
+   "sectors": 141,
+   "vanilla": false
+  },
+  "0x7/18": {
+   "alias_clash": [],
+   "bytes": 288768,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp"
+   ],
+   "costume": "werewolf",
+   "level": 18,
+   "sectors": 141,
+   "vanilla": false
+  },
+  "0x7/3": {
+   "alias_clash": [],
+   "bytes": 288768,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "werewolf",
+   "level": 3,
+   "sectors": 141,
+   "vanilla": false
+  },
+  "0x7/4": {
+   "alias_clash": [],
+   "bytes": 288768,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "werewolf",
+   "level": 4,
+   "sectors": 141,
+   "vanilla": false
+  },
+  "0x7/5": {
+   "alias_clash": [],
+   "bytes": 288768,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "werewolf",
+   "level": 5,
+   "sectors": 141,
+   "vanilla": false
+  },
+  "0x7/6": {
+   "alias_clash": [],
+   "bytes": 288768,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp"
+   ],
+   "costume": "werewolf",
+   "level": 6,
+   "sectors": 141,
+   "vanilla": false
+  },
+  "0x7/9": {
+   "alias_clash": [],
+   "bytes": 288768,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "werewolf",
+   "level": 9,
+   "sectors": 141,
+   "vanilla": false
+  },
+  "0x9/10": {
+   "alias_clash": [],
+   "bytes": 133120,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "indy",
+   "level": 10,
+   "sectors": 65,
+   "vanilla": false
+  },
+  "0x9/11": {
+   "alias_clash": [],
+   "bytes": 133120,
+   "collisions": [],
+   "costume": "indy",
+   "level": 11,
+   "sectors": 65,
+   "vanilla": false
+  },
+  "0x9/14": {
+   "alias_clash": [],
+   "bytes": 133120,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "indy",
+   "level": 14,
+   "sectors": 65,
+   "vanilla": false
+  },
+  "0x9/15": {
+   "alias_clash": [],
+   "bytes": 133120,
+   "collisions": [
+    "costume\\adder.bmp",
+    "costume\\diamond02.bmp",
+    "costume\\indy_flyinghatobject.obe",
+    "costume\\indyhat.bmp",
+    "costume\\indyhat.obe",
+    "costume\\indyhatband.bmp",
+    "costume\\indywhip.obe",
+    "costume\\indywhip01.bmp",
+    "costume\\indywhip02.bmp",
+    "costume\\indywhip03.bmp",
+    "costume\\necklace.bmp",
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "indy",
+   "level": 15,
+   "sectors": 65,
+   "vanilla": true
+  },
+  "0x9/16": {
+   "alias_clash": [],
+   "bytes": 133120,
+   "collisions": [],
+   "costume": "indy",
+   "level": 16,
+   "sectors": 65,
+   "vanilla": false
+  },
+  "0x9/18": {
+   "alias_clash": [],
+   "bytes": 133120,
+   "collisions": [],
+   "costume": "indy",
+   "level": 18,
+   "sectors": 65,
+   "vanilla": false
+  },
+  "0x9/3": {
+   "alias_clash": [],
+   "bytes": 133120,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "indy",
+   "level": 3,
+   "sectors": 65,
+   "vanilla": false
+  },
+  "0x9/4": {
+   "alias_clash": [],
+   "bytes": 133120,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "indy",
+   "level": 4,
+   "sectors": 65,
+   "vanilla": false
+  },
+  "0x9/5": {
+   "alias_clash": [],
+   "bytes": 133120,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "indy",
+   "level": 5,
+   "sectors": 65,
+   "vanilla": false
+  },
+  "0x9/6": {
+   "alias_clash": [],
+   "bytes": 133120,
+   "collisions": [],
+   "costume": "indy",
+   "level": 6,
+   "sectors": 65,
+   "vanilla": false
+  },
+  "0x9/9": {
+   "alias_clash": [],
+   "bytes": 133120,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "indy",
+   "level": 9,
+   "sectors": 65,
+   "vanilla": false
+  },
+  "0xA/10": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "tarzan",
+   "level": 10,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xA/11": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "tarzan",
+   "level": 11,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xA/14": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp"
+   ],
+   "costume": "tarzan",
+   "level": 14,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xA/15": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [],
+   "costume": "tarzan",
+   "level": 15,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xA/16": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "tarzan",
+   "level": 16,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xA/18": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\caterpillar.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\elephant.obe",
+    "costume\\elephanteye.bmp",
+    "costume\\elephanttoes.bmp",
+    "costume\\elephantwrinkles.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\leafgreen.bmp",
+    "costume\\leaftree.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tarzanbra.bmp",
+    "costume\\tarzanloincloth01.bmp",
+    "costume\\tarzanloincloth02.bmp",
+    "costume\\tarzanloincloth03.bmp",
+    "costume\\tarzanpants.bmp",
+    "costume\\taztarzan.obe",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "tarzan",
+   "level": 18,
+   "sectors": 159,
+   "vanilla": true
+  },
+  "0xA/3": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [],
+   "costume": "tarzan",
+   "level": 3,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xA/4": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "tarzan",
+   "level": 4,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xA/5": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "tarzan",
+   "level": 5,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xA/6": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "tarzan",
+   "level": 6,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xA/9": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "tarzan",
+   "level": 9,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xB/10": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "snowboarder",
+   "level": 10,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xB/11": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\safaripack_straps01.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "snowboarder",
+   "level": 11,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xB/14": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "snowboarder",
+   "level": 14,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xB/15": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "snowboarder",
+   "level": 15,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xB/16": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "snowboarder",
+   "level": 16,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xB/18": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "snowboarder",
+   "level": 18,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xB/3": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\snowbit03.bmp",
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "snowboarder",
+   "level": 3,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xB/4": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\beanie.bmp",
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\crashhelmetvisor01.tga",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\safaripack_straps01.bmp",
+    "costume\\skigogs.bmp",
+    "costume\\snowball.obe",
+    "costume\\snowbit03.bmp",
+    "costume\\snowboard.obe",
+    "costume\\snowboardboard01.bmp",
+    "costume\\snowboardgoggles.obe",
+    "costume\\snowboardhat.obe",
+    "costume\\snowboardhat01.bmp",
+    "costume\\snowboardhat02.bmp",
+    "costume\\snowboardvisor01.bmp",
+    "costume\\snowjoke.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tazsnowboarder.obe",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "snowboarder",
+   "level": 4,
+   "sectors": 159,
+   "vanilla": true
+  },
+  "0xB/5": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\safaripack_straps01.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "snowboarder",
+   "level": 5,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xB/6": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "snowboarder",
+   "level": 6,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xB/9": {
+   "alias_clash": [],
+   "bytes": 325632,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "snowboarder",
+   "level": 9,
+   "sectors": 159,
+   "vanilla": false
+  },
+  "0xC/10": {
+   "alias_clash": [],
+   "bytes": 348160,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "swat",
+   "level": 10,
+   "sectors": 170,
+   "vanilla": false
+  },
+  "0xC/11": {
+   "alias_clash": [],
+   "bytes": 348160,
+   "collisions": [
+    "costume\\barmpad.bmp",
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\capswat.bmp",
+    "costume\\cheese.bmp",
+    "costume\\cheesegun_barrel01.bmp",
+    "costume\\cheesegun_case01.bmp",
+    "costume\\cheesegun_stock01.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\elbowpad02.bmp",
+    "costume\\elbowpad03.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\mtweety_bar01.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\safaripack_straps01.bmp",
+    "costume\\shadesshine.bmp",
+    "costume\\swatbackpack.bmp",
+    "costume\\swatbackpack.obe",
+    "costume\\swatbelt.obe",
+    "costume\\swatbeltbuckle.bmp",
+    "costume\\swatbpackopen.bmp",
+    "costume\\swatbpackopen02.bmp",
+    "costume\\swatbpackopen03.bmp",
+    "costume\\swatbpackseam.bmp",
+    "costume\\swatcap.obe",
+    "costume\\swatcaplogo.bmp",
+    "costume\\swatcheesegun.obe",
+    "costume\\swatelbowpadl.obe",
+    "costume\\swatelbowpadr.obe",
+    "costume\\swatkevlar01.bmp",
+    "costume\\swatkevlarstraps01.bmp",
+    "costume\\swatkevlarstraps02.bmp",
+    "costume\\swatshades.bmp",
+    "costume\\swatshades.obe",
+    "costume\\swattaz.obe",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "swat",
+   "level": 11,
+   "sectors": 170,
+   "vanilla": true
+  },
+  "0xC/14": {
+   "alias_clash": [],
+   "bytes": 348160,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp"
+   ],
+   "costume": "swat",
+   "level": 14,
+   "sectors": 170,
+   "vanilla": false
+  },
+  "0xC/15": {
+   "alias_clash": [],
+   "bytes": 348160,
+   "collisions": [],
+   "costume": "swat",
+   "level": 15,
+   "sectors": 170,
+   "vanilla": false
+  },
+  "0xC/16": {
+   "alias_clash": [],
+   "bytes": 348160,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\shadesshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "swat",
+   "level": 16,
+   "sectors": 170,
+   "vanilla": false
+  },
+  "0xC/18": {
+   "alias_clash": [],
+   "bytes": 348160,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "swat",
+   "level": 18,
+   "sectors": 170,
+   "vanilla": false
+  },
+  "0xC/3": {
+   "alias_clash": [],
+   "bytes": 348160,
+   "collisions": [],
+   "costume": "swat",
+   "level": 3,
+   "sectors": 170,
+   "vanilla": false
+  },
+  "0xC/4": {
+   "alias_clash": [],
+   "bytes": 348160,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\safaripack_straps01.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "swat",
+   "level": 4,
+   "sectors": 170,
+   "vanilla": false
+  },
+  "0xC/5": {
+   "alias_clash": [],
+   "bytes": 348160,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\elbowpad02.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\safaripack_straps01.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "swat",
+   "level": 5,
+   "sectors": 170,
+   "vanilla": false
+  },
+  "0xC/6": {
+   "alias_clash": [],
+   "bytes": 348160,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "swat",
+   "level": 6,
+   "sectors": 170,
+   "vanilla": false
+  },
+  "0xC/9": {
+   "alias_clash": [],
+   "bytes": 348160,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\mtweety_bar01.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "swat",
+   "level": 9,
+   "sectors": 170,
+   "vanilla": false
+  },
+  "0xD/10": {
+   "alias_clash": [],
+   "bytes": 329728,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "skater",
+   "level": 10,
+   "sectors": 161,
+   "vanilla": false
+  },
+  "0xD/11": {
+   "alias_clash": [],
+   "bytes": 329728,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\elbowpad02.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\safaripack_straps01.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "skater",
+   "level": 11,
+   "sectors": 161,
+   "vanilla": false
+  },
+  "0xD/14": {
+   "alias_clash": [],
+   "bytes": 329728,
+   "collisions": [
+    "costume\\earslined2.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "skater",
+   "level": 14,
+   "sectors": 161,
+   "vanilla": false
+  },
+  "0xD/15": {
+   "alias_clash": [],
+   "bytes": 329728,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "skater",
+   "level": 15,
+   "sectors": 161,
+   "vanilla": false
+  },
+  "0xD/16": {
+   "alias_clash": [],
+   "bytes": 329728,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "skater",
+   "level": 16,
+   "sectors": 161,
+   "vanilla": false
+  },
+  "0xD/18": {
+   "alias_clash": [],
+   "bytes": 329728,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "skater",
+   "level": 18,
+   "sectors": 161,
+   "vanilla": false
+  },
+  "0xD/3": {
+   "alias_clash": [],
+   "bytes": 329728,
+   "collisions": [
+    "costume\\spottypants.bmp"
+   ],
+   "costume": "skater",
+   "level": 3,
+   "sectors": 161,
+   "vanilla": false
+  },
+  "0xD/4": {
+   "alias_clash": [],
+   "bytes": 329728,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\safaripack_straps01.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "skater",
+   "level": 4,
+   "sectors": 161,
+   "vanilla": false
+  },
+  "0xD/5": {
+   "alias_clash": [],
+   "bytes": 329728,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\elbowpad01.bmp",
+    "costume\\elbowpad02.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\larmpad.bmp",
+    "costume\\liftmag2.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\rarmpad.bmp",
+    "costume\\safaripack_straps01.bmp",
+    "costume\\skaterbaseballcap.obe",
+    "costume\\skaterboard02.bmp",
+    "costume\\skatercap02.bmp",
+    "costume\\skaterelbowpadl.obe",
+    "costume\\skaterelbowpadr.obe",
+    "costume\\skaterskateboard.obe",
+    "costume\\skaterwheel01.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tazskater.obe",
+    "costume\\thawk.bmp",
+    "costume\\tongueline4.bmp",
+    "costume\\yellacap.bmp"
+   ],
+   "costume": "skater",
+   "level": 5,
+   "sectors": 161,
+   "vanilla": true
+  },
+  "0xD/6": {
+   "alias_clash": [],
+   "bytes": 329728,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "skater",
+   "level": 6,
+   "sectors": 161,
+   "vanilla": false
+  },
+  "0xD/9": {
+   "alias_clash": [],
+   "bytes": 329728,
+   "collisions": [
+    "costume\\bodyeyebrow2.bmp",
+    "costume\\bodytoes3.bmp",
+    "costume\\earslined2.bmp",
+    "costume\\eyeblink3.gif",
+    "costume\\eyetex3.bmp",
+    "costume\\muzzlestubble.bmp",
+    "costume\\noseshine.bmp",
+    "costume\\spottypants.bmp",
+    "costume\\tongueline4.bmp"
+   ],
+   "costume": "skater",
+   "level": 9,
+   "sectors": 161,
+   "vanilla": false
+  }
+ }
+}

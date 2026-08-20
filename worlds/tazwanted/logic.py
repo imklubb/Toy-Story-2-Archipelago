@@ -589,7 +589,7 @@ BOSS_UNLOCKS = [
 # Costumes and bonus games are shuffled in both modes.
 COSTUMES = [
     "Skater", "Snowboarder", "Surfer", "Ninja", "DJ", "SWAT Officer",
-    "Cowboy", "Werewolf", "Adventurer", "Caveman",
+    "Cowboy", "Werewolf", "Adventurer", "Tarzan",
     # The hub booth. Its keeper is a check like any other, and this is the only
     # thing gating it in either mode.
     "Christmas Reindeer",
@@ -617,7 +617,22 @@ TRAPS = {
     "Hiccup Trap": "hiccup",
     "No Spinning Trap": "no_spinning",
     "Costume Strip Trap": "costume_strip",
+    "Slippery Trap": "slippery",
 }
+
+# The order the item ID table hands these out in, which is NOT this dict's
+# order and NOT alphabetical -- see Items.py. Frozen at 1.0.0 and appended to
+# ever since, because an ID that moves turns an old spoiler log into a lie.
+TRAP_ID_ORDER = (
+    "Costume Strip Trap",
+    "Dynamite Trap",
+    "Electrocute Trap",
+    "Hiccup Trap",
+    "No Spinning Trap",
+    "Squash Trap",
+    # --- 1.0.1 -----------------------------------------------------------
+    "Slippery Trap",
+)
 
 # Never let a seed end up with nothing to fill with.
 FALLBACK_FILLER = "Raised Bounty"
@@ -782,6 +797,9 @@ THE AWKWARD ONES
 GAME_MODES = ("open", "linear")
 DIFFICULTIES = ("standard", "advanced", "expert")
 WEIGHTS = ("off", "low", "medium", "high")
+# off = the vanilla pairing; one_for_one = a derangement; 
+# completely_random = independent picks, repeats and vanilla allowed.
+COSTUME_MODES = ("off", "one_for_one", "completely_random")
 IN_GAME_TEXT_VALUES = ("off", "progressive", "all")
 
 SANDWICH_CHECK_VALUES = (0, 1, 5, 10, 25, 50, 100)
@@ -828,6 +846,9 @@ DEFAULTS = {
     # Game Mode
     "game_mode": "open",
 
+    # Costumes
+    "random_costumes": "off",           # off / one_for_one / completely_random
+
     # Open Mode
     "starting_levels": 1,               # 0-5
     "goal_conditions": 0,               # an index into GOAL_COMBOS
@@ -867,6 +888,7 @@ DEFAULTS = {
     "hiccup": "low",
     "no_spinning": "low",
     "costume_strip": "low",
+    "slippery": "low",
 
     # Quality of Life
     # What the in-game subtitle box announces. "progressive" is the
@@ -900,6 +922,7 @@ RANGES = {
 
 CHOICES = {
     "game_mode": GAME_MODES,
+    "random_costumes": COSTUME_MODES,
     "difficulty": DIFFICULTIES,
 
     "starting_sandwiches": SANDWICH_START_VALUES,
@@ -912,7 +935,7 @@ CHOICES = {
     "bubble_gum": WEIGHTS,
     "dynamite": WEIGHTS, "squash": WEIGHTS, "electrocute": WEIGHTS,
     "hiccup": WEIGHTS, "no_spinning": WEIGHTS,
-    "costume_strip": WEIGHTS,
+    "costume_strip": WEIGHTS, "slippery": WEIGHTS,
 
     "in_game_text": IN_GAME_TEXT_VALUES,
 }
@@ -1400,24 +1423,221 @@ def _hindenbird_rule(options):
     return rule
 
 
-# Which costume each level's phone booth gives. Defeating a keeper costs Taz
-# the costume he is wearing, so a catcher cannot be beaten without one -- the
-# booth has to be usable, which means the costume item has to have arrived.
-LEVEL_COSTUME_NAME = {
-    3: "Christmas Reindeer",      # the hub booth
-    10: "Ninja", 16: "Cowboy", 6: "Surfer", 9: "DJ", 14: "Werewolf",
-    15: "Adventurer", 18: "Caveman", 4: "Snowboarder", 11: "SWAT Officer",
-    5: "Skater",
-}
+# ------------------------------------------------------------ THE COSTUMES
+#
+# ONE TABLE, and it is the only place any of this is written down. There used
+# to be two hand-written copies of this fact -- `LEVEL_COSTUME` (ids) in
+# game.py and `LEVEL_COSTUME_NAME` (names) here -- with nothing enforcing that
+# they agreed. `costume_tables_agree()` below now checks them against each
+# other, and `taz_costume_test.py` runs it.
+#
+# (level, costume id, item name). The id is what the game's own tables use;
+# the name is what the item is called. The hub's reindeer is in here because
+# the booth exists, even though its catcher is not a location.
+COSTUME_LEVELS = (
+    (3,  0x3, "Christmas Reindeer"),   # the hub booth
+    (4,  0xB, "Snowboarder"),
+    (5,  0xD, "Skater"),
+    (6,  0x5, "Surfer"),
+    (9,  0x6, "DJ"),
+    (10, 0x0, "Ninja"),
+    (11, 0xC, "SWAT Officer"),
+    (14, 0x7, "Werewolf"),
+    (15, 0x9, "Adventurer"),
+    (16, 0x1, "Cowboy"),
+    (18, 0xA, "Tarzan"),
+)
+# RENAMED IN SESSION 26: this costume was called "Caveman" up to and including
+# 1.1.0's first builds. It is "Tarzan" now, which is what the DISC has always
+# called it -- `taz_iso.COSTUME_NAME[0xA]` is "tarzan" and the voice bank is
+# `taztarzan_1.wav` -- so the rename makes the player-facing name agree with
+# the game's own. Nothing about the id, the slug or the artwork changed.
+
+# Which costume each level's phone booth gives in the UNSHUFFLED game.
+# Defeating a keeper costs Taz the costume he is wearing, so a catcher cannot
+# be beaten without one -- the booth has to be usable, which means the costume
+# item has to have arrived.
+LEVEL_COSTUME_NAME = {lid: nm for lid, _cid, nm in COSTUME_LEVELS}
+LEVEL_COSTUME_ID = {lid: cid for lid, cid, _nm in COSTUME_LEVELS}
+# SEEDS ROLLED BEFORE THE RENAME still say "Caveman" -- their datapackage and
+# their slot data were written by the old world and neither can be edited now.
+# So the OLD name still resolves, and only the new one is ever produced. Drop
+# this and a seed in progress stops recognising its own costume.
+LEGACY_COSTUME_NAMES = {"Caveman": "Tarzan"}
+COSTUME_ID_BY_NAME = {nm: cid for _lid, cid, nm in COSTUME_LEVELS}
+COSTUME_ID_BY_NAME.update({old: COSTUME_ID_BY_NAME[new]
+                           for old, new in LEGACY_COSTUME_NAMES.items()
+                           if new in COSTUME_ID_BY_NAME})
+COSTUME_NAME_BY_ID = {cid: nm for _lid, cid, nm in COSTUME_LEVELS}
+COSTUME_LEVEL_IDS = tuple(lid for lid, _cid, _nm in COSTUME_LEVELS)
+
+# ---------------------------------------------------------------------------
+# WHERE TWO COSTUMES CANNOT BE PUT -- NOWHERE, since session 26
+# ---------------------------------------------------------------------------
+#
+# There used to be a table here. Two costumes have a special effect the game
+# gates on the level byte through per-level tables of code arms -- the DJ's
+# sound waves and the Adventurer's flying hat -- and six (costume, level)
+# pairings could not be patched, because the destination level already owned
+# an arm and the tables hold one arm per level. Overwriting one took that
+# level's own effect with it, so `blast_rows` and `hat_rows` refused, and
+# generation was taught to stop asking.
+#
+# **The arms are not functions and the "no-op" is not a no-op.** Each is a
+# short prologue that falls into shared code, so a twenty-byte trampoline in
+# free space runs the moved costume's prologue and then the destination
+# level's, and BOTH effects happen. Section 9.17 of TAZ_ISO_PATCHER.md has
+# the disassembly; `patcher/taz_elf.py` has the machinery and the derived
+# proof that no register needs saving across it.
+#
+# So there is nothing for generation to avoid. All 121 (costume, level)
+# combinations are patchable, `taz_client_test.py` asserts that the patcher
+# declines none of them against the real SLUS_202.36, and this module has no
+# opinion about costumes and levels any more.
 
 
-def location_rules(mode, options, difficulty="standard", catchers=None):
+def costume_tables_agree():
+    """[] when game.py's two tables match COSTUME_LEVELS, else what differs.
+
+    game.py is the client's memory module and must stay importable without
+    this one, so it keeps its own literals rather than importing these. That
+    is exactly the arrangement that let the two drift, so it is asserted
+    instead.
+
+    The two dicts are read out of game.py's SOURCE with `ast`, not imported:
+    game.py does `from . import _imports`, so importing it standalone needs
+    the synthetic-package dance every live tool has to do, and none of that is
+    wanted just to compare two literals. Parsing also checks what is WRITTEN,
+    which is the thing that drifts.
+    """
+    import ast
+    import os
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "game.py")
+    if not os.path.exists(p):
+        return [f"game.py not found next to logic.py ({p})"]
+    with open(p, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
+    found = {}
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        for t in node.targets:
+            if isinstance(t, ast.Name) and t.id in ("LEVEL_COSTUME",
+                                                    "COSTUME_NAMES"):
+                try:
+                    found[t.id] = ast.literal_eval(node.value)
+                except ValueError:
+                    return [f"game.{t.id} is not a plain literal any more"]
+    bad = []
+    for want in ("LEVEL_COSTUME", "COSTUME_NAMES"):
+        if want not in found:
+            bad.append(f"game.py has no top-level {want} literal")
+    if bad:
+        return bad
+    if found["LEVEL_COSTUME"] != LEVEL_COSTUME_ID:
+        bad.append(f"game.LEVEL_COSTUME {found['LEVEL_COSTUME']} "
+                   f"!= {LEVEL_COSTUME_ID}")
+    names = found["COSTUME_NAMES"]
+    for lid, cid, nm in COSTUME_LEVELS:
+        if names.get(cid) != nm:
+            bad.append(f"level {lid} id 0x{cid:X}: game.py calls it "
+                       f"{names.get(cid)!r}, logic.py calls it {nm!r}")
+    extra = set(names) - set(COSTUME_NAME_BY_ID)
+    if extra:
+        bad.append(f"game.COSTUME_NAMES has ids logic.py does not: "
+                   f"{sorted(hex(x) for x in extra)}")
+    return bad
+
+
+def costume_map(mode, rng=None):
+    """{level id: item name} -- which costume each booth gives THIS SEED.
+
+    off                the vanilla pairing
+    one_for_one        a DERANGEMENT: bijective, and no level keeps its own.
+                       Every costume still appears exactly once, so the item
+                       pool and the reachability shape are unchanged -- only
+                       which level needs which item moves.
+    completely_random  an independent uniform pick per level. Repeats are
+                       allowed, vanilla pairings are allowed, and a costume
+                       can be absent from the seed entirely. That is
+                       deliberate and was confirmed; do not add a constraint
+                       here without asking.
+
+    `rng` is the world's own seeded Random. It is never called for `off`, so
+    an unshuffled seed rolls nothing and stays byte-identical to 1.0.1.
+
+    NOTHING IS OFF THE TABLE. Session 25 excluded six placements the game
+    could not run the costume's special attack on; session 26's trampolines
+    made all six work, so the exclusion is gone and every mode picks from all
+    eleven costumes again. See the note above `costume_tables_agree`.
+    """
+    if mode not in COSTUME_MODES:
+        mode = "off"
+    levels = list(COSTUME_LEVEL_IDS)
+    names = [LEVEL_COSTUME_NAME[lid] for lid in levels]
+    if mode == "off" or rng is None:
+        return dict(zip(levels, names))
+    if mode == "completely_random":
+        # Per level, independently, from all eleven. Repeats, absences and
+        # vanilla pairings are all deliberate -- see the docstring.
+        return {lid: rng.choice(names) for lid in levels}
+
+    # A derangement, by rejection. With 11 items the chance a shuffle fixes
+    # nothing is about 1/e, so this takes about three tries; the bound is only
+    # there so a pathological rng cannot hang generation.
+    #
+    # The rejection used to carry a second rule -- `costume_allowed` -- and
+    # the deterministic fallback below had to search the rotations to satisfy
+    # it. Session 26 removed the rule, so rotating by ONE is enough again:
+    # it fixes nothing by construction. The loop is kept rather than folded
+    # back to a single rotation because it is what makes the fallback
+    # unreachable in practice, and `taz_client_test.py` executes it anyway.
+    for _ in range(1000):
+        shuffled = list(names)
+        rng.shuffle(shuffled)
+        if all(a != b for a, b in zip(names, shuffled)):
+            return dict(zip(levels, shuffled))
+    return dict(zip(levels, names[1:] + names[:1]))
+
+
+def costume_map_problems(mapping, mode):
+    """What is wrong with a mapping, as a list of strings. [] means fine.
+
+    Used by the tests and by the client, which is handed this in slot data and
+    should not trust it blindly -- a hand-edited slot file is a real thing.
+    """
+    bad = []
+    if set(mapping) != set(COSTUME_LEVEL_IDS):
+        bad.append(f"covers levels {sorted(mapping)}, "
+                   f"wanted {sorted(COSTUME_LEVEL_IDS)}")
+        return bad
+    unknown = sorted(set(mapping.values()) - set(LEVEL_COSTUME_NAME.values()))
+    if unknown:
+        bad.append(f"unknown costume(s): {unknown}")
+    if mode == "one_for_one":
+        if sorted(mapping.values()) != sorted(LEVEL_COSTUME_NAME.values()):
+            bad.append("1 for 1 must be a bijection over all 11 costumes")
+        fixed = [lid for lid, nm in mapping.items()
+                 if nm == LEVEL_COSTUME_NAME[lid]]
+        if fixed:
+            bad.append(f"1 for 1 is a derangement, but these levels kept "
+                       f"their own costume: {sorted(fixed)}")
+    return bad
+
+
+def location_rules(mode, options, difficulty="standard", catchers=None,
+                   costumes=None):
     """Extra rules beyond simply reaching the region.
 
     Bonus games need their unlock. Catchers need the level's costume: beating
     one costs Taz whatever he is wearing, so without the costume the fight
     cannot be had at all.
+
+    `costumes` is this seed's {level: costume name}. It defaults to the
+    vanilla pairing, so every existing caller keeps its 1.0.1 behaviour
+    without being changed.
     """
+    costumes = costumes or LEVEL_COSTUME_NAME
     out = {}
     for lid, name in D.LEVELS:
         if lid not in D.NO_BONUS:
@@ -1430,7 +1650,7 @@ def location_rules(mode, options, difficulty="standard", catchers=None):
             # behind a level the player has no way in to.
 
     for loc in D.catcher_locations(catchers or {}):
-        costume = LEVEL_COSTUME_NAME.get(loc["level"])
+        costume = costumes.get(loc["level"])
         # Only gate on a costume that is actually in the pool. The hub's booth
         # gives the Christmas Reindeer, which is not an item because the hub's
         # catcher is not a location -- referencing it would make that check

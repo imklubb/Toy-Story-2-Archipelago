@@ -57,6 +57,17 @@ from taz_paths import ROOT as HERE, TOOLS    # noqa: E402
 WORLD = os.path.join(HERE, "worlds", "tazwanted")
 
 
+def _level_rows(D):
+    """(level id, name) for every level with a COSTUME BOOTH, hub included.
+
+    ONE expression, because it feeds two Lua tables that have to agree.
+    `TAZ_LEVEL_ID` added the hub from CATCHER_HUBS and `TAZ_LEVEL_NAMES` was
+    built from LEVELS alone, and the second is the one `refreshBooths` walks --
+    so the hub's booth marker was managed by nothing and never went grey.
+    """
+    return sorted(list(D.LEVELS) + [(3, D.CATCHER_HUBS[3])], key=lambda t: t[1])
+
+
 def load_world():
     """The world's logic.py, which is the only source of truth for the rules."""
     pkg = types.ModuleType("tazworld")
@@ -247,6 +258,35 @@ def transform(doc, D):
                              if r == ("$hindenbirdOpen",) else r
                              for r in rules_of(node)])
 
+    # ---- CATCHER COSTUME GATES
+    #
+    # Every catcher section was written with the costume its level gives in
+    # the UNSHUFFLED game -- `costume_skater` on Zooney Tunes, and so on for
+    # all eighty-nine of them. That is correct for exactly one seed and wrong
+    # for every `1 for 1` one: the booth there gives something else, so the
+    # tracker would gate the check on an item the player does not need and
+    # ignore the one they do.
+    #
+    # It cannot be baked in, because the pairing is not known until a seed
+    # exists. `$catcherCostume` resolves it from slot data at runtime and
+    # falls back to the vanilla pairing, so an unshuffled seed and every 1.0.1
+    # seed behave exactly as they did.
+    fixed = 0
+    for node in walk(doc):
+        for s in node.get("sections", []):
+            m = re.match(r"^(.*) - Catcher - ", s.get("name") or "")
+            if not m:
+                continue
+            rule = f"$catcherCostume|{slug(m.group(1))}"
+            new_rules = []
+            for r in rules_of(s):
+                terms = [rule if t.startswith("costume_") else t for t in r]
+                if terms != list(r):
+                    fixed += 1
+                new_rules.append(tuple(terms))
+            set_rules(s, new_rules)
+    changes.append(f"{fixed} catcher costume gate(s) -> $catcherCostume")
+
     # ---- the Hindenbird Tickets
     #
     # A second check per boss, which exists only when bosses are part of the
@@ -332,6 +372,9 @@ def _level_of(name, D):
 # ------------------------------------------------------------------ emitters
 
 
+COSTUME_MARKER_GROUP = "Costume Booths"   # taz_costume_pins.py owns it
+
+
 def emit_sections(doc):
     """Archipelago location name -> the section paths that show it.
 
@@ -341,6 +384,16 @@ def emit_sections(doc):
     """
     out, counter_paths = {}, {}
     for top in doc:
+        # The costume markers say which costume each level's booth gives. They
+        # are not Archipelago locations, so putting them in this map would
+        # leave autotracking hunting for a check that does not exist.
+        #
+        # Excluded by their NODE, not by a name pattern: `Looney Lagoon -
+        # Catcher - In Front of Changing Booths` is a real check, and a suffix
+        # test one letter away from matching it is a trap for whoever renames
+        # something next.
+        if top.get("name") == COSTUME_MARKER_GROUP:
+            continue
         # The pack is exactly two deep -- "@<map>/<group>/<section>" -- and
         # every path in the shipped ap_sections.lua has two slashes, so this
         # asserts rather than guessing at a general walk.
@@ -549,6 +602,182 @@ def emit_logic_lua(D):
     L.append('function ticketVisible()')
     L.append('  if linear() then return 0 end')
     L.append('  return on(sd()["goal_bosses_enabled"]) and 1 or 0')
+    L.append('end')
+    L.append('')
+    L.append('-- WHICH COSTUME EACH BOOTH GIVES THIS SEED.')
+    L.append('--')
+    L.append('-- The main map carries eleven markers per level, one per')
+    L.append('-- costume, and all but one of them are hidden by this. It')
+    L.append('-- answers 0 for everything when the randomizer is off, which is')
+    L.append('-- what makes the whole feature vanish on an unshuffled seed --')
+    L.append('-- and on every 1.0.1 seed, which carries no map at all.')
+    L.append('-- GLOBAL, because autotracking.lua fills the Booths row from')
+    L.append('-- the same two tables and a second hand-kept copy of either')
+    L.append('-- would be one more thing that can drift.')
+    L.append('TAZ_LEVEL_ID = {')
+    # The hub is not in LEVELS, but its booth is real and a seed can move what
+    # it gives, so CATCHER_HUBS supplies its name.
+    for lid, name in _level_rows(D):
+        L.append(f'  ["{slug(name)}"] = {lid},')
+    L.append('}')
+    L.append('-- Every level name, spelled the way logic.py spells it --')
+    L.append('-- which is the spelling the costume markers and the catcher')
+    L.append('-- location names both use, so autotracking can match them.')
+    L.append('--')
+    L.append('-- THE HUB IS IN HERE, and it was not until session 26.')
+    L.append('-- `TAZ_LEVEL_ID` two entries up adds it from CATCHER_HUBS and')
+    L.append('-- this list was built from LEVELS alone, so the two disagreed')
+    L.append('-- about how many levels there are. `refreshBooths` walks THIS')
+    L.append('-- one, so Yosemite Zoo\'s booth marker was never managed at')
+    L.append('-- all: its ten wrong costumes were never cleared and its right')
+    L.append('-- one was never cleared when the hub\'s catcher was checked,')
+    L.append('-- so the diamond stayed green forever. Built from the same')
+    L.append('-- expression as TAZ_LEVEL_ID now, because two lists of the')
+    L.append('-- same eleven things that are built two different ways are two')
+    L.append('-- lists that will disagree again.')
+    L.append('TAZ_LEVEL_NAMES = {')
+    for _lid, name in _level_rows(D):
+        L.append(f'  "{name}",')
+    L.append('}')
+    L.append('-- OLD NAME -> NEW NAME, for costumes that have been renamed.')
+    L.append('-- GLOBAL, because autotracking.lua needs it too: an item')
+    L.append('-- arriving from a seed rolled before the rename carries the')
+    L.append('-- OLD name, and `codeFor` would slugify it into an item code')
+    L.append('-- that no longer exists.')
+    L.append('TAZ_LEGACY_COSTUME = {')
+    for old_nm, new_nm in sorted(getattr(D, "LEGACY_COSTUME_NAMES", {}).items()):
+        L.append(f'  ["{old_nm}"] = "{new_nm}",')
+    L.append('}')
+    L.append('-- The stage order of every booth badge: stage 0 is "not known",')
+    L.append('-- and stage N is the Nth costume here.')
+    L.append('TAZ_COSTUME_ORDER = {')
+    for _lid, _cid, item in D.COSTUME_LEVELS:
+        L.append(f'  "{item}",')
+    L.append('}')
+    L.append('local COSTUME_SLUG = {')
+    for _lid, _cid, item in D.COSTUME_LEVELS:
+        L.append(f'  ["{item}"] = "{slug(item)}",')
+    # SEEDS ROLLED BEFORE A RENAME still carry the old name in their slot
+    # data, and slot data cannot be edited after the fact. `logic.py` keeps
+    # the mapping; this puts it in the pack too, so a seed in progress goes
+    # on resolving its own costume.
+    for old_nm, new_nm in sorted(getattr(D, "LEGACY_COSTUME_NAMES", {}).items()):
+        L.append(f'  -- {old_nm} was renamed to {new_nm}; old seeds say '
+                 f'{old_nm}.')
+        L.append(f'  ["{old_nm}"] = "{slug(new_nm)}",')
+    L.append('}')
+    L.append('')
+    L.append('function costumeAt(levelSlug, costumeSlug)')
+    L.append('  local d = sd()')
+    L.append('  local mode = d["random_costumes"]')
+    L.append('  if mode == nil or mode == "off" then return 0 end')
+    L.append('  local m = d["costume_map"]')
+    L.append('  if type(m) ~= "table" then return 0 end')
+    L.append('  local lid = TAZ_LEVEL_ID[levelSlug]')
+    L.append('  if not lid then return 0 end')
+    L.append('  -- JSON has no integer keys, so the map arrives string-keyed.')
+    L.append('  -- Both are tried because a tracker that regenerated the world')
+    L.append('  -- locally may hand back the int-keyed one.')
+    L.append('  local name = m[tostring(lid)] or m[lid]')
+    L.append('  if not name then return 0 end')
+    L.append('  return (COSTUME_SLUG[name] == costumeSlug) and 1 or 0')
+    L.append('end')
+    L.append('')
+    L.append('-- Is the randomizer on at all. The markers hang off this, so')
+    L.append('-- an unshuffled seed -- and every 1.0.1 seed, which carries no')
+    L.append('-- map -- looks exactly as it did before.')
+    L.append('function costumeRandomized()')
+    L.append('  local m = sd()["random_costumes"]')
+    L.append('  return (m ~= nil and m ~= "off") and 1 or 0')
+    L.append('end')
+    L.append('')
+    L.append('-- WHAT COLOUR A BOOTH MARKER IS.')
+    L.append('--')
+    L.append('-- PopTracker builds a pin colour out of a bitmask of what its')
+    L.append('-- sections report -- 1 available, 2 unavailable, 8 checkable,')
+    L.append('-- and an empty mask is "done" -- so these four levels are')
+    L.append('-- exactly the four colours asked for:')
+    L.append('--')
+    L.append('--   RED    the costume has not arrived; the client locks the')
+    L.append('--          booth and beating a catcher here is impossible')
+    L.append('--   BLUE   you hold the costume but cannot reach the level yet')
+    L.append('--   GREEN  both, so go and use it')
+    L.append('--   GREY   every catcher here is checked already, so what the')
+    L.append('--          booth gives no longer matters. autotracking.lua')
+    L.append('--          clears the section; nothing is returned for it.')
+    L.append('--')
+    L.append('-- The numbers are spelled out as a fallback because')
+    L.append('-- AccessibilityLevel is a host global: if a future build did')
+    L.append('-- not define it, `nil.None` would be an error inside a rule')
+    L.append('-- and the pin would go to the error colour rather than to a')
+    L.append('-- wrong-but-sane one.')
+    L.append('-- SESSION 26: THESE ARE THE HOST ENUM, and they were not.')
+    L.append('-- The pin was written `$boothState|...` and this returned 1')
+    L.append('-- for green and 3 for blue. `doc/PACKS.md`: "Rules starting')
+    L.append('-- with ^ interpret the value as AccessibilityLevel instead of')
+    L.append('-- count" -- so under a plain `$` neither number was an')
+    L.append('-- AccessibilityLevel at all. 3 was read as a COUNT of 3, which')
+    L.append('-- is at least 1, so BLUE rendered exactly like GREEN and the')
+    L.append('-- state could never appear. The rule is `^$boothState` now, so')
+    L.append('-- GREEN has to be NORMAL(6): under the caret, 1 is PARTIAL and')
+    L.append('-- would come out as the sequence-break colour.')
+    L.append('--')
+    L.append('-- Spelled out as fallbacks because AccessibilityLevel is a host')
+    L.append('-- global: if a future build did not define it, `nil.Normal`')
+    L.append('-- would be an error inside a rule and the pin would go to the')
+    L.append('-- error colour rather than to a wrong-but-sane one.')
+    L.append('local INSPECT, NORMAL = 3, 6')
+    L.append('local function acc(name, fallback)')
+    L.append('  local t = AccessibilityLevel')
+    L.append('  return (t and (t[name] or t[name:upper()])) or fallback')
+    L.append('end')
+    L.append('local function inspect() return acc("Inspect", INSPECT) end')
+    L.append('local function normal() return acc("Normal", NORMAL) end')
+    L.append('')
+
+    L.append('-- WHICH COSTUME A LEVEL\'S CATCHERS NEED.')
+    L.append('--')
+    L.append('-- Beating a catcher costs Taz whatever he is wearing, so the')
+    L.append('-- fight cannot be had without the costume THAT LEVEL\'S booth')
+    L.append('-- gives -- which a shuffled seed moves. The pack cannot bake')
+    L.append('-- the answer in, so it asks here and falls back to the')
+    L.append('-- unshuffled pairing, which is what an `off` seed and every')
+    L.append('-- 1.0.1 seed want anyway.')
+    L.append('TAZ_VANILLA_COSTUME = {')
+    for lid, _cid, item in D.COSTUME_LEVELS:
+        nm = D.LEVEL_NAME.get(lid) or D.CATCHER_HUBS.get(lid)
+        L.append(f'  ["{slug(nm)}"] = "{item}",')
+    L.append('}')
+    L.append('')
+    L.append('function catcherCostume(levelSlug)')
+    L.append('  local d = sd()')
+    L.append('  local name = nil')
+    L.append('  local m = d["costume_map"]')
+    L.append('  local lid = TAZ_LEVEL_ID[levelSlug]')
+    L.append('  if d["random_costumes"] and d["random_costumes"] ~= "off"')
+    L.append('     and type(m) == "table" and lid then')
+    L.append('    name = m[tostring(lid)] or m[lid]')
+    L.append('  end')
+    L.append('  name = name or TAZ_VANILLA_COSTUME[levelSlug]')
+    L.append('  -- A level with no booth at all gates on nothing rather than')
+    L.append('  -- on a name that does not exist.')
+    L.append('  if not name then return 1 end')
+    L.append('  local slug = COSTUME_SLUG[name]')
+    L.append('  if not slug then return 1 end')
+    L.append('  return has("costume_" .. slug) and 1 or 0')
+    L.append('end')
+    L.append('')
+    L.append('function boothState(levelSlug, costumeSlug)')
+    L.append('  -- Read as an AccessibilityLevel: the pin says `^$boothState`.')
+    L.append('  if not has("costume_" .. costumeSlug) then')
+    L.append('    return 0                          -- None, red')
+    L.append('  end')
+    L.append('  -- The hub is not gated on anything and is not in the level')
+    L.append('  -- tables, so `reach` would answer 0 for it forever.')
+    L.append('  if TAZ_LEVEL_ID[levelSlug] ~= 3 and reach(levelSlug) == 0 then')
+    L.append('    return inspect()')
+    L.append('  end')
+    L.append('  return normal()')
     L.append('end')
     L.append('')
     return "\n".join(L)

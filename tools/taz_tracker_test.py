@@ -189,9 +189,10 @@ def run_lua(pack, owned, counts, slot, chain_list):
 # ---------------------------------------------------------- the world's side
 
 
-def py_reachable(D, locs, mode, options, state, catchers):
+def py_reachable(D, locs, mode, options, state, catchers, costumes=None):
     er = D.entrance_rules(mode, options)
-    lr = D.location_rules(mode, options, options["difficulty"], catchers)
+    lr = D.location_rules(mode, options, options["difficulty"], catchers,
+                          costumes=costumes)
     out = {}
     for loc in locs:
         region = D.region_of(loc, mode, options["difficulty"],
@@ -238,13 +239,29 @@ def kits(D):
 GOALS = [0, 1, 2, 6]        # posters, bosses, unlock, all three
 
 
+def costume_maps(D):
+    """The pairings worth testing: vanilla, and a shuffled one.
+
+    THE SHUFFLED CASE IS THE POINT. Every catcher section shipped gated on the
+    costume its level gives in the unshuffled game, which is right for exactly
+    one seed -- so a comparison that only ever ran unshuffled agreed with the
+    world while both were reading the same wrong table. A derangement moves
+    all eleven, which is the hardest case there is.
+    """
+    import random
+    return [("off", None),
+            ("one_for_one", D.costume_map("one_for_one", random.Random(1)))]
+
+
 def scenarios(D):
     """Enough combinations to exercise both modes and both Tazland sides."""
     for mode, diff, start, posters, goal, tickets in itertools.product(
             ("open", "linear"), ("standard", "expert"), (0, 25), (0, 70),
             GOALS, (0, 4)):
         for kit in kits(D):
-            yield mode, diff, start, posters, goal, tickets, kit
+            for cmode, cmap in costume_maps(D):
+                yield mode, diff, start, posters, goal, tickets, kit, \
+                    cmode, cmap
 
 
 def main():
@@ -265,6 +282,47 @@ def main():
             encoding="utf-8"))
     except Exception:
         catchers = {}
+
+    # THE TWO LEVEL TABLES MUST AGREE, and session 26 is why this is here.
+    # `TAZ_LEVEL_ID` is keyed by slug and `TAZ_LEVEL_NAMES` is a list of
+    # names; they are built from the same rows now, but they were not, and
+    # the one that was short was the one `refreshBooths` walks -- so the
+    # HUB's costume marker was managed by nothing. Its ten wrong costumes
+    # were never cleared and its right one never went grey when the hub's
+    # catcher was checked. Nothing in the scenario sweep below could see it,
+    # because none of that is a LOGIC rule: it is which markers autotracking
+    # bothers to touch.
+    logic_lua = open(os.path.join(args.pack, "scripts", "ap_logic.lua"),
+                     encoding="utf-8").read()
+
+    def _lua_table(name):
+        body = re.search(name + r"\s*=\s*\{(.*?)\n\}", logic_lua, re.S)
+        return body.group(1) if body else ""
+
+    ids = set(re.findall(r'\["([^"]+)"\]\s*=\s*\d+',
+                         _lua_table("TAZ_LEVEL_ID")))
+    names_lua = {slug(n) for n in re.findall(r'^\s*"([^"]+)",',
+                                             _lua_table("TAZ_LEVEL_NAMES"),
+                                             re.M)}
+    booths = {slug(n.split(" - Booth Costume")[0])
+              for n in re.findall(r'"([^"]+ - Booth Costume)"',
+                                  json.dumps(doc))}
+    print(f"\n    TAZ_LEVEL_ID has {len(ids)}, TAZ_LEVEL_NAMES has "
+          f"{len(names_lua)}, and locations.json draws {len(booths)} "
+          f"booth marker(s)")
+    table_bad = 0
+    for label, a, b in (("TAZ_LEVEL_NAMES vs TAZ_LEVEL_ID", names_lua, ids),
+                        ("TAZ_LEVEL_NAMES vs the booths drawn", names_lua,
+                         booths)):
+        if a != b:
+            table_bad += 1
+            print(f"    *** {label}: missing {sorted(b - a)}, "
+                  f"extra {sorted(a - b)}")
+            print("        `refreshBooths` walks TAZ_LEVEL_NAMES, so a "
+                  "marker missing from it is a marker that never clears "
+                  "and never greys out.")
+    if not table_bad:
+        print("    ok  every booth drawn is one autotracking manages")
 
     ch = chains(doc)
     bad = [k for k, v in ch.items() if isinstance(v, tuple)]
@@ -292,11 +350,18 @@ def main():
     print(f"    {len(names)} locations with rules to compare")
 
     total_bad, runs = 0, 0
-    for mode, diff, start, posters, goal, tickets, kit in scenarios(D):
+    for (mode, diff, start, posters, goal, tickets, kit,
+         cmode, cmap) in scenarios(D):
         o = D.normalise({"game_mode": mode, "difficulty": diff,
                          "starting_sandwiches": start, "sandwich_checks": 1,
-                         "destruction_checks": 1, "goal_conditions": goal})
+                         "destruction_checks": 1, "goal_conditions": goal,
+                         "random_costumes": cmode})
         o["mode"] = mode
+        if cmap:
+            # STRING keys, exactly as fill_slot_data ships them -- the Lua has
+            # to do the same tostring() the real pack does, and a test that
+            # handed it integers would not be testing that.
+            o["costume_map"] = {str(k): v for k, v in cmap.items()}
 
         state = {"Wanted Poster": posters, "Hindenbird Ticket": tickets}
         owned, counts = set(), {"poster": posters, "ticket": tickets}
@@ -318,7 +383,7 @@ def main():
             state[ev] = 1 if _boss_reachable(D, mode, o, state, lid) else 0
 
         want = py_reachable(D, [by_name[n] for n in names], mode, o, state,
-                            catchers)
+                            catchers, costumes=cmap)
         got = run_lua(args.pack, owned, counts, o, chain_list)
         runs += 1
 
@@ -326,7 +391,8 @@ def main():
                  for i, n in enumerate(names) if want[n] != (got[i] == "1")]
         if diffs:
             total_bad += len(diffs)
-            print(f"\n    {mode}/{diff}/start={start}/posters={posters}/"
+            print(f"\n    {mode}/{diff}/costumes={cmode}/start={start}/"
+                  f"posters={posters}/"
                   f"goal={''.join(c for c, g in zip('pbu', D.GOAL_COMBOS[goal]) if g)}"
                   f"/tickets={tickets}/{kit}: {len(diffs)} mismatch(es)")
             shown = diffs if args.verbose else diffs[:6]
@@ -337,6 +403,7 @@ def main():
             if len(diffs) > len(shown):
                 print(f"      ... and {len(diffs) - len(shown)} more")
 
+    total_bad += table_bad
     print(f"\n    {runs} scenarios, {total_bad} mismatch(es)")
     print("    ALL AGREE" if not total_bad else "    *** DISAGREEMENT ***")
     return 1 if total_bad else 0

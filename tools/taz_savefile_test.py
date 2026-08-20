@@ -151,15 +151,22 @@ class StubGame:
     """
     FILE_DISPLAY_BASE = 1
 
-    def __init__(self, picked=None, in_world=True):
+    def __init__(self, picked=None, in_world=True, at_menu=True):
         self.picked = picked
         self._in_world = in_world
+        # Defaults to True so every case that existed before this gate keeps
+        # asking what it was asking: what the player is TOLD. The cases that
+        # test WHEN pass at_menu explicitly.
+        self._at_menu = at_menu
 
     def file_selected(self):
         return self.picked
 
     def in_world(self):
         return self._in_world
+
+    def at_main_menu(self):
+        return self._at_menu
 
 
 class StubClient:
@@ -169,6 +176,7 @@ class StubClient:
     def __init__(self, last_file=None):
         self.last_file = last_file
         self._file_prompt = None
+        self._menu_seen = False
         self.saved = 0
 
     def save_state(self):
@@ -182,7 +190,16 @@ def load_prompt():
     end = src.index("    def tick(self):", start)
     body = "\n".join(ln[4:] if ln.startswith("    ") else ln
                      for ln in src[start:end].splitlines())
-    ns = {}
+    # The lifted method logs to the flight recorder. A stub rather than the
+    # real logger: this suite runs offline and must not create a log file.
+    class _Log:
+        def debug(self, *a, **k):
+            pass
+
+    class _N:
+        log = _Log()
+
+    ns = {"N": _N()}
     exec(body, ns)
     return ns["save_file_prompt"]
 
@@ -222,6 +239,38 @@ def test_prompt():
     chk("  ...and writes the state file", c4.saved, 1)
     chk("  ...so the prompt now names the NEW one",
         prompt(c4, StubGame(None, in_world=False)), ["Load File 3 to Continue"])
+
+    print("\n  and NOT before the menu is on screen (1.0.1)\n")
+    # The complaint this fixes: players are told to connect on the Choose
+    # Language screen, and the prompt fired there -- several screens before
+    # there were any save files to pick from.
+    c5 = StubClient(last_file=None)
+    chk("boot logos: nothing is said",
+        prompt(c5, StubGame(None, in_world=False, at_menu=False)), [])
+    chk("  ...and again nothing, tick after tick",
+        prompt(c5, StubGame(None, in_world=False, at_menu=False)), [])
+    chk("the menu appears: NOW it is said",
+        prompt(c5, StubGame(None, in_world=False, at_menu=True)),
+        ["Select Save File to Begin"])
+    chk("  ...still only once", 
+        prompt(c5, StubGame(None, in_world=False, at_menu=True)), [])
+
+    # The half that makes the wait safe. Nothing may be remembered while the
+    # menu is not up, or the message would be marked said and then suppressed
+    # on the tick it was finally due.
+    c6 = StubClient(last_file=1)
+    prompt(c6, StubGame(None, in_world=False, at_menu=False))
+    chk("waiting does not mark the message as said", c6._file_prompt, None)
+    chk("  ...so it still arrives in full",
+        prompt(c6, StubGame(None, in_world=False, at_menu=True)),
+        ["Load File 2 to Continue"])
+
+    # A loaded file wins outright: it clears the prompt without consulting the
+    # menu at all, which is what lets a reconnect mid-level stay quiet.
+    c7 = StubClient(last_file=None)
+    chk("a loaded file needs no menu",
+        prompt(c7, StubGame(0, in_world=True, at_menu=False)), [])
+    chk("  ...and is still remembered", c7.last_file, 0)
 
 
 def test_state_location():

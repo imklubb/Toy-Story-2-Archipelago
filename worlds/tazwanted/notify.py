@@ -49,6 +49,66 @@ import time
 # narrating them alongside is just noise.
 log = logging.getLogger("Client")
 
+# ---------------------------------------------------------------- THE DIARY
+#
+# `log` IS THE CLIENT WINDOW, AND BELOW INFO IT IS NOTHING AT ALL. Both
+# halves of that sentence have now cost a round each.
+#
+#   * `TazClient.launch_client` calls `Utils.init_logging("Taz Client")`, and
+#     that defaults to `loglevel=logging.INFO` and does
+#     `root_logger.setLevel(loglevel)`.
+#   * "Client" is created at NOTSET, so its EFFECTIVE level is the root's.
+#   * `logger.debug(...)` is therefore dropped inside `isEnabledFor`, before
+#     any handler is consulted -- not filtered by the file handler, not
+#     filtered by the window's. Never written down anywhere.
+#
+# So moving a measurement from `out.append` to `log.info` moved it nowhere
+# (both are the window), and moving it from `log.info` to `log.debug` moved it
+# out of existence. "Nobody has read that log yet" was true and could not have
+# been otherwise: the file it names has never had a line in it.
+#
+# The measurements get their own logger and their own file. `propagate` is
+# OFF, and that is the guarantee rather than the tidiness: a diary that can
+# reach the player's window is a diary somebody eventually silences, and this
+# one is only worth having if it is on by default and stays on.
+#
+# With no handler attached -- the headless `client.py main()` path -- a DEBUG
+# record finds no handler, falls to `logging.lastResort`, and is dropped there
+# for being below WARNING. Silence, not noise, and nothing to remember.
+diag = logging.getLogger("TazDiag")
+diag.propagate = False
+diag.setLevel(logging.DEBUG)
+
+
+def start_diagnostics(path, header=()):
+    """Point the diary at a file. Idempotent. Never fatal.
+
+    The caller passes the path because this module is importable on its own
+    (see the `pcsx2_mem` import below) and must not need Archipelago's
+    `Utils.user_path` to be reachable.
+
+    `header` is written first, so the file says which build produced it
+    without anyone having to correlate it against a client window that has
+    since scrolled -- the banner is the thing worth having at the top of a
+    file that exists to answer "what was actually running".
+    """
+    if diag.handlers:
+        return None
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        handler = logging.FileHandler(path, "w", encoding="utf-8")
+        handler.setFormatter(logging.Formatter(
+            "%(asctime)s.%(msecs)03d  %(message)s", "%H:%M:%S"))
+        diag.addHandler(handler)
+    except Exception:                                   # noqa: BLE001
+        # A diary that cannot be opened must not stop the client. The lines
+        # go back to being dropped, which is where they were already.
+        return None
+    for line in header:
+        diag.debug("%s", line)
+    return path
+
+
 try:
     from . import pcsx2_mem as mem
 except ImportError:                       # running the file directly
@@ -219,8 +279,32 @@ def sites_patched():
         return []
 
 
-def installed():
-    return code_intact() and bool(sites_patched())
+# `installed()` is asked on EVERY call, and answering it honestly costs three
+# PINE round trips -- a read of the whole trampoline body plus both call
+# sites -- to answer a question whose answer changes about once a session. A
+# costume preload makes several hundred calls, so that was several hundred
+# full re-reads of the same bytes, and a real slice of how long it took.
+#
+# So the answer is kept for VERIFY_EVERY seconds. What makes that safe is that
+# being wrong is ALREADY handled: `call` times out and returns None, every
+# caller treats that as a failure, and a timeout forgets the answer so the
+# next one is read for real.
+VERIFY_EVERY = 1.0
+_verified = [0.0, False]                         # (when, what it said)
+
+
+def forget_installed():
+    """Ask the game again next time instead of trusting the last answer."""
+    _verified[0] = 0.0
+
+
+def installed(force=False):
+    now = time.time()
+    if not force and _verified[1] and now - _verified[0] < VERIFY_EVERY:
+        return True
+    _verified[1] = code_intact() and bool(sites_patched())
+    _verified[0] = now
+    return _verified[1]
 
 
 def install():
@@ -251,10 +335,12 @@ def install():
         mem.write_u32(a, want)
         if mem.read_u32(a) != want:
             raise RuntimeError(f"call site 0x{a:08X} did not stay patched")
+    forget_installed()
     return True
 
 
 def uninstall():
+    forget_installed()
     for a in CALL_SITES:
         try:
             if mem.read_u32(a) != ORIGINAL_JAL:
@@ -269,21 +355,39 @@ def call(fn, a0=0, a1=0, wait=1.0):
     The one thing outside memory writes we could never do. Everything the
     game can do to itself is reachable through this -- as long as the
     arguments are real objects it already owns.
+
+    EVERY PINE ROUND TRIP IN HERE IS PAID SEVERAL HUNDRED TIMES BY A COSTUME
+    PRELOAD, so the control block is read and written in runs rather than a
+    word at a time. The floor is still one game frame per call -- the
+    trampoline services exactly one -- but the traffic around it need not
+    add to it:
+        installed()              3 round trips -> ~0, remembered above
+        the pending + counter    2 -> 1, one read across 0x1C..0x30
+        the two arguments        2 -> 1, they are adjacent at 0x20 and 0x24
+        the answer               1 -> 0, the poll already reads across it
+    The FUNCTION word is still written on its own, and last, because it is
+    the trigger: the trampoline fires the moment it is non-zero, so it must
+    never land in the same write as arguments that are not there yet.
     """
     if not installed():
         return None
-    if mem.read_u32(CTRL + C_CALL_FN):
+    st = mem.read_bytes(CTRL + C_CALL_FN, 0x14)      # FN A0 A1 RET CALLS
+    if int.from_bytes(st[0:4], "little"):
         return None                       # a call is still pending
-    before = mem.read_u32(CTRL + C_CALLS)
-    mem.write_u32(CTRL + C_CALL_A0, a0)
-    mem.write_u32(CTRL + C_CALL_A1, a1)
+    before = int.from_bytes(st[0x10:0x14], "little")
+    mem.write_bytes(CTRL + C_CALL_A0,
+                    struct.pack("<II", a0 & 0xFFFFFFFF, a1 & 0xFFFFFFFF))
     mem.write_u32(CTRL + C_CALL_FN, fn)
     end = time.time() + wait
     while time.time() < end:
-        if mem.read_u32(CTRL + C_CALLS) != before:
-            return mem.read_u32(CTRL + C_CALL_RET)
+        done = mem.read_bytes(CTRL + C_CALL_RET, 8)  # RET and CALLS together
+        if int.from_bytes(done[4:8], "little") != before:
+            return int.from_bytes(done[0:4], "little")
         time.sleep(0.004)
+    # A timeout is the one thing that makes the remembered `installed()`
+    # answer suspect, so it is thrown away here rather than waited out.
     mem.write_u32(CTRL + C_CALL_FN, 0)
+    forget_installed()
     return None
 
 

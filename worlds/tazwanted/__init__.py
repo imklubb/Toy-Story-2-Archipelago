@@ -8,12 +8,17 @@ and the generator, so the rules can be tested without a server and the client
 can share exactly the same code.
 """
 
-from typing import Any, Dict, List
+import json
+import os
+import zipfile
+from typing import Any, ClassVar, Dict, List
 
+import settings
 from BaseClasses import ItemClassification as IC, Region, Tutorial
 from worlds.AutoWorld import WebWorld, World
-from worlds.LauncherComponents import (Component, Type, components,
-                                       launch_subprocess)
+from worlds.Files import APAutoPatchInterface
+from worlds.LauncherComponents import (Component, SuffixIdentifier, Type,
+                                       components, launch_subprocess)
 
 # icon_paths arrived in a later Archipelago than the rest of this API. Missing
 # it should cost the client its picture, not stop the world loading.
@@ -33,21 +38,296 @@ from .Locations import (CATCHERS, TazLocation, location_def,
 from .Options import TazOptions, option_groups, slot_data, to_dict
 
 
+PATCH_SUFFIX = ".apTAZ"
+
+
 def launch_client(*args):
+    """Open the client, optionally on a patch file.
+
+    The launcher passes the double-clicked path through as `args[0]`, so the
+    whole "double-click the .apTAZ" flow is this line plus the
+    `file_identifier` below. It is forwarded rather than read here: the
+    client owns patching, and this module is imported during GENERATION,
+    where nothing should be able to touch a disc.
+    """
     from .TazClient import launch_client as launch
-    launch_subprocess(launch, name="TazClient")
+    launch_subprocess(launch, name="TazClient", args=tuple(args))
 
 
 # The launcher looks icons up by name, so the file is registered before the
 # component that refers to it.
+#
+# BOTH SPELLINGS OF THE SUFFIX. `SuffixIdentifier` compares with
+# `str.endswith` and does not fold case, while Windows hands a path back in
+# whatever case the file has -- so a `.apTAZ` that arrived as `.aptaz`
+# through a browser or a zip tool would open no client and say nothing.
+_ident = SuffixIdentifier(PATCH_SUFFIX, PATCH_SUFFIX.lower())
 if icon_paths is not None:
     icon_paths["taz_client_logo"] = f"ap:{__name__}/TazClient_Logo.png"
     components.append(Component("Taz Wanted Client", func=launch_client,
                                 component_type=Type.CLIENT,
+                                file_identifier=_ident, cli=True,
                                 icon="taz_client_logo"))
 else:
     components.append(Component("Taz Wanted Client", func=launch_client,
-                                component_type=Type.CLIENT))
+                                component_type=Type.CLIENT,
+                                file_identifier=_ident, cli=True))
+
+
+def _as_id(value: Any) -> int:
+    """A costume ID, from either an ID or the generator's ITEM NAME.
+
+    **THE GENERATOR AND THE PATCHER SPEAK DIFFERENT LANGUAGES ABOUT THE SAME
+    ELEVEN THINGS**, and session 24 shipped a `generate_output` that assumed
+    otherwise: `logic.costume_map` returns `{level: item name}` -- "Adventurer",
+    "SWAT Officer" -- because that is what the item pool and the logic rules
+    are written in, while the patcher wants the game's own costume id (0x9,
+    0xC), because that is what the ELF's jump tables are indexed by. `int()`
+    on "Adventurer" is where that assumption came apart.
+
+    The translation is `logic.COSTUME_ID_BY_NAME`, which is DERIVED from
+    `logic.COSTUME_LEVELS` rather than typed here -- the same table the item
+    pool, the rules and the tracker all read. So there is one statement of
+    which costume is which, and `tools/taz_client_test.py` asserts it against
+    the patcher's own `HOME_LEVEL` on all eleven: two readings out of two
+    files, which is the arrangement that has caught real errors in this
+    project twice.
+    """
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    try:
+        return D.COSTUME_ID_BY_NAME[value]
+    except (KeyError, TypeError):
+        raise ValueError(
+            f"{value!r} is not a costume this world knows. The map must hold "
+            f"either the game's costume ids or the item names in "
+            f"logic.COSTUME_LEVELS "
+            f"({', '.join(sorted(D.COSTUME_ID_BY_NAME))}).") from None
+
+
+class TazContainer(APAutoPatchInterface):
+    """The `.apTAZ` a player downloads. IT CONTAINS NO GAME DATA.
+
+    Section 6 of `TAZ_ISO_PATCHER.md` is the rule this obeys: generation
+    emits a patch and the client applies it to the player's OWN dump. So what
+    is in here is the costume pairing this seed rolled, the slot name, the
+    seed, and nothing else -- about a kilobyte. The custom art is not here
+    either: it is the same on every seed, so it ships inside the apworld and
+    the patch stays small.
+
+    IT IS AN `APAutoPatchInterface` AND NOT A PLAIN `APPlayerContainer`, AND
+    THAT IS WHAT MAKES IT DOWNLOADABLE FROM AN AP HOST. Session 24 shipped
+    the plain one and the file generated correctly, arrived in the seed zip,
+    and never appeared on the website. `WebHostLib/upload.py` sorts the zip's
+    members like this:
+
+        handler = AutoPatchRegister.get_handler(file.filename)
+        ...
+        elif handler:                       # A PATCH: the player comes from
+            player = ...archipelago.json    # the MANIFEST
+        ...
+        else:                               # anything else: the player is
+            _, _, slot_id, *_ = ...         # PARSED OUT OF THE FILENAME
+            files[int(slot_id[1:])] = data
+
+    `get_handler` only knows endings that were registered by the
+    `AutoPatchRegister` metaclass, which `APPlayerContainer` does not use. So
+    `.apTAZ` fell to the last branch, `P1_Klubb_06089101212155954173` split
+    into three fields instead of four, and the patch was filed under player
+    6,089,101,212,155,954,173 -- a number that matches no slot, so the file
+    was dropped WITHOUT AN ERROR. It parsed. It just parsed into nonsense.
+
+    Registering fixes it at the root rather than at the symptom: the host
+    reads the player out of the manifest and **the filename stops mattering**,
+    so `P<n>_<slot>_<seed>` is kept rather than bent into
+    `AP_<seed>_P<n>_<slot>` to satisfy a `str.split`.
+    """
+
+    game = "Taz Wanted"
+    patch_file_ending: str = PATCH_SUFFIX
+    result_file_ending: str = ".bin"
+    # Bumped whenever what is written here changes shape. The client refuses a
+    # patch it does not understand rather than half-reading it, because a
+    # costume map read from the wrong layout is a disc that boots and is
+    # quietly wrong -- which is this project's whole failure genre.
+    zip_version: int = 1
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self.costume_map = kwargs.pop("costume_map", {}) or {}
+        self.seed_name = kwargs.pop("seed_name", "")
+        super().__init__(*args, **kwargs)
+
+    def write_contents(self, opened_zipfile: zipfile.ZipFile) -> None:
+        super().write_contents(opened_zipfile)
+        # STR KEYS, because this is JSON and JSON has no integer keys. The
+        # same decision `fill_slot_data` makes, for the same reason: a silent
+        # str/int mismatch on the way back gives a costume map that reads fine
+        # and pairs nothing.
+        opened_zipfile.writestr(
+            "costume_map",
+            json.dumps({str(k): _as_id(v) for k, v in self.costume_map.items()},
+                       sort_keys=True),
+            compress_type=zipfile.ZIP_DEFLATED)
+        opened_zipfile.writestr("zip_version",
+                                self.zip_version.to_bytes(1, "little"),
+                                compress_type=zipfile.ZIP_STORED)
+        opened_zipfile.writestr("seed_name", self.seed_name.encode("utf-8"),
+                                compress_type=zipfile.ZIP_STORED)
+
+    @classmethod
+    def read_costume_map(cls, opened_zipfile: zipfile.ZipFile) -> Dict[int, int]:
+        """{level: costume id} out of a patch file, with int keys restored."""
+        raw = json.loads(opened_zipfile.read("costume_map").decode("utf-8"))
+        return {int(k): int(v) for k, v in raw.items()}
+
+    @classmethod
+    def check_version(cls, opened_zipfile: zipfile.ZipFile) -> bool:
+        if "zip_version" not in opened_zipfile.namelist():
+            return False
+        return int.from_bytes(opened_zipfile.read("zip_version"),
+                              "little") == cls.zip_version
+
+    def read_contents(self, opened_zipfile: zipfile.ZipFile) -> Dict[str, Any]:
+        manifest = super().read_contents(opened_zipfile)
+        if not self.check_version(opened_zipfile):
+            raise ValueError(
+                "this .apTAZ was made by a different version of the world "
+                "than the client reading it. Update whichever is older; "
+                "reading it anyway would give a costume map from the wrong "
+                "layout, which is a disc that boots and is quietly wrong.")
+        self.costume_map = self.read_costume_map(opened_zipfile)
+        return manifest
+
+    def patch(self, target: str, *, vanilla: str = "", progress=None,
+              check_progress=None) -> None:
+        """Write the playable image at `target`. THE ONLY PATCHING PATH.
+
+        `APAutoPatchInterface` requires this, Archipelago's own `Patch.py`
+        calls it with nothing but a target, and the client calls it with a
+        progress hook -- so the hash check and the verification live in HERE
+        rather than in the client. A second entry point that skipped either
+        of them would be a way to produce an unchecked disc, and this project
+        has spent enough sessions on discs that boot and are wrong.
+
+        The extra arguments are keyword-only and optional, so the signature
+        AP calls is untouched.
+        """
+        from .patch_launch import check_vanilla, write_cue
+        from .patcher import patch as _patch, verify
+
+        if not self.costume_map:
+            self.read()                    # patch() called on an unread file
+        src = vanilla or str(TazWorld.settings.vanilla_bin)
+        # HASHED HERE AND NOWHERE ELSE. A caller that had already checked and
+        # asked this to skip would be a way to reach the writer with an
+        # unverified disc, so there is no such argument -- only a hook to
+        # show the 713MB going by.
+        check_vanilla(src, check_progress)
+        _patch(src, target, self.costume_map, progress=progress)
+        _rows, bad = verify(src, target, self.costume_map)
+        if bad:
+            raise ValueError(
+                "the image was written and did not verify: "
+                + ", ".join(bad[:6])
+                + ". It has NOT been launched -- this is the check that "
+                  "exists so a wrong disc is never played.")
+        write_cue(target)
+
+
+class TazWantedSettings(settings.Group):
+    """The two paths the client needs, remembered in host.yaml.
+
+    A REQUIRED `UserFilePath` opens a file browser the first time it is read
+    and the file is not there, and Archipelago writes the answer back. That
+    is the whole of "ask once and never again": the popups Caleb specified
+    are the first run, and there is no second-run prompt to suppress because
+    the value is already on disk.
+    """
+
+    class Pcsx2Path(settings.UserFilePath):
+        """Where PCSX2 is installed."""
+        description = "your PCSX2 executable"
+        is_exe = True
+
+    class VanillaBin(settings.UserFilePath):
+        """Your own dump of Taz: Wanted (USA). It is never modified."""
+        # THE PROMPT IS THE ONLY PLACE A PLAYER LEARNS WHAT IS ACCEPTED.
+        # Archipelago renders this as "Select <description>." in the file
+        # dialog's title bar, and until session 27 it said ".bin" -- so a
+        # player holding an ISO of exactly the right game read the title,
+        # believed they had the wrong kind of file, and either went looking
+        # for a dump they did not have or picked the ISO and got refused.
+        # Both halves of that were true when it was written and neither is
+        # now. A gate that accepts two things has to SAY it accepts two
+        # things; the code being right is not the same as the player being
+        # told.
+        description = "your Taz Wanted (USA) disc image -- .bin or .iso"
+
+        # ...AND THE DIALOG'S FILTER, which is the half that actually stopped
+        # people. Archipelago's `FilePath.browse` builds the filter from the
+        # SETTING'S OWN VALUE when it is not given one:
+        #
+        #     ext = os.path.splitext(self)[1]        # "Taz Wanted.bin" -> ".bin"
+        #     name = ext[1:] if ext else "File"
+        #     filetypes = [(name, [ext])]
+        #
+        # So the default `VanillaBin("Taz Wanted.bin")` produced a `.bin`-only
+        # filter and a player holding a perfectly good `.iso` could not even
+        # SEE it in the file browser -- the refusal they eventually hit was
+        # the second obstacle, not the first. Renaming the default would not
+        # fix it either: once host.yaml holds a real path the filter comes
+        # from THAT, so it would follow whatever they picked last time.
+        #
+        # Passed as a keyword rather than positionally so that a future
+        # Archipelago adding a parameter in front does not silently hand this
+        # list to something else.
+        def browse(self, filetypes=None, **kwargs):
+            if not filetypes:
+                filetypes = [("Taz Wanted disc image", [".bin", ".iso"])]
+            return super().browse(filetypes=filetypes, **kwargs)
+
+        @classmethod
+        def validate(cls, path: str) -> None:
+            """Refuse the wrong disc IN THE BROWSER, before it is remembered.
+
+            The client checks the hash again before patching -- this one is
+            here so that picking the wrong file is corrected while the file
+            picker is still open, rather than remembered in host.yaml and
+            complained about on every future run.
+            """
+            import hashlib
+            import os
+            from .patcher import known_disc, wrong_disc
+            h = hashlib.sha256()
+            with open(path, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 22), b""):
+                    h.update(chunk)
+            # EITHER FORM OF THE ONE DISC. `known_disc` accepts the raw
+            # MODE2/2352 dump and the 2048-byte ISO of the SAME disc, and
+            # nothing else -- the ISO's hash is derived from the .bin rather
+            # than blessed separately, so this is still one disc and not two.
+            if known_disc(h.hexdigest(), os.path.getsize(path),
+                          path=path) is None:
+                # ONE WORDING, in the patcher, so the browser and the client
+                # cannot tell a player two different stories about one file.
+                raise ValueError(wrong_disc(path, h.hexdigest()))
+
+    pcsx2_path: Pcsx2Path = Pcsx2Path("pcsx2-qt.exe")
+    # A DEFAULT IS A PROMPT, NOT A GUESS. This name is never matched against
+    # anything -- the hash is what decides whether a file is the right disc --
+    # so its only job is to be the name in the file browser's box when the
+    # player is asked. `Taz - Wanted (USA) (En,Fr,De,Es,It).bin` was the name
+    # of the dump this project measured, which told the player their own file
+    # was wrong when it was merely named differently. The short name reads as
+    # "your Taz Wanted dump, whatever you called it".
+    #
+    # STILL `.bin` AFTER SESSION 27, deliberately. The setting's NAME is
+    # `vanilla_bin` and it is written into host.yaml, so changing it would
+    # silently orphan every existing host.yaml and ask everybody again --
+    # for a string nothing reads. The extension here is a suggestion in a
+    # dialog box; `description` above is what actually tells the player, and
+    # `known_disc` is what decides.
+    vanilla_bin: VanillaBin = VanillaBin("Taz Wanted.bin")
 
 
 class TazWeb(WebWorld):
@@ -69,6 +349,11 @@ class TazWorld(World):
 
     game = "Taz Wanted"
     web = TazWeb()
+    # The client reads these; the generator never does. They live on the world
+    # because that is where Archipelago puts host.yaml settings, and the
+    # section it writes is named by `settings_key`.
+    settings: ClassVar[TazWantedSettings]
+    settings_key = "tazwanted_options"
     options_dataclass = TazOptions
     options: TazOptions
 
@@ -101,6 +386,10 @@ class TazWorld(World):
         self.opt = dict(slot_data)
         self.locs = locations_for(self.opt)
         self.starting_levels = slot_data.get("starting_levels_granted", [])
+        # JSON keys are strings; the rest of the world works in level ints.
+        raw = slot_data.get("costume_map") or {}
+        self.costumes = ({int(k): v for k, v in raw.items()} if raw
+                         else dict(TR.LEVEL_COSTUME_NAME))
         self._from_slot_data = True
         return slot_data
 
@@ -110,6 +399,7 @@ class TazWorld(World):
         self.locs: List[dict] = []
         self.pool: Dict[str, list] = {}
         self.starting_levels: List[str] = []
+        self.costumes: Dict[int, str] = dict(TR.LEVEL_COSTUME_NAME)
         self._from_slot_data = False
 
     # ---------------------------------------------------------------- setup
@@ -140,6 +430,14 @@ class TazWorld(World):
             return
 
         self.opt = to_dict(self.options)
+
+        # THIS SEED'S COSTUME PAIRING. Rolled here, before create_regions,
+        # because location_rules needs it -- and carried in slot data rather
+        # than re-rolled, for the same reason starting_levels_granted is: the
+        # tracker regenerates the world and a fresh shuffle would disagree
+        # with the seed the player is actually playing.
+        self.costumes = TR.costume_map(
+            self.opt.get("random_costumes", "off"), self.random)
         self.locs = locations_for(self.opt)
 
         # A yaml can ask for something impossible -- a goal above the poster
@@ -203,7 +501,8 @@ class TazWorld(World):
                 made[name].connect(made[t], f"{name} to {t}",
                                    self._wrap(rule) if rule else None)
 
-        extra = TR.location_rules(mode, self.opt, diff, CATCHERS)
+        extra = TR.location_rules(mode, self.opt, diff, CATCHERS,
+                                  costumes=self.costumes)
         start_sand = int(self.opt.get("starting_sandwiches", 0))
         for loc in self.locs:
             region = made.get(TR.region_of(loc, mode, diff, start_sand))
@@ -382,4 +681,61 @@ class TazWorld(World):
     def fill_slot_data(self) -> Dict[str, Any]:
         d = slot_data(self.options)
         d["starting_levels_granted"] = self.starting_levels
+        # str keys: this goes through JSON, which has no integer keys, and a
+        # silent str/int mismatch on the way back is exactly the kind of thing
+        # that makes a tracker disagree with the seed.
+        d["costume_map"] = {str(k): v for k, v in self.costumes.items()}
         return d
+
+    # ------------------------------------------------------------- the patch
+
+    def generate_output(self, output_directory: str) -> None:
+        """Write this player's `.apTAZ`.
+
+        ALWAYS, even when `random_costumes` is off. A player who never turns
+        the randomiser on still gets the custom art (section 0n), and that is
+        the whole reason they would patch at all -- emitting nothing for them
+        would leave the feature reachable only by people who did not want it.
+
+        THE NAME IS `AP_<seed>_P<n>_<slot>` AND IT HAS TO BE, even though the
+        file a player downloads is called `P<n>_<slot>_<room>`. Those are two
+        different files and only the first one is ours.
+
+        `WebHostLib/upload.py` decides which slot a patch belongs to by asking
+        `AutoPatchRegister.get_handler(name)` and, if that answers None, by
+        SPLITTING THE FILENAME. On a public host like archipelago.gg the
+        answer is always None -- the site runs stock Archipelago and has never
+        heard of this apworld, so no amount of registering on our side can
+        make it recognise `.apTAZ`. The filename is the only channel there is,
+        and `multiworld.get_out_file_name_base` is the shape that channel
+        parses:
+
+            AP_<seed>_P1_Klubb  ->  ['AP', '<seed>', 'P1', 'Klubb']  ->  1
+            P1_Klubb_<seed>     ->  ['P1', 'Klubb', '<seed>']        ->  the
+                                    SEED, read as a player number, matching no
+                                    slot, and dropped without an error
+
+        **The player never sees this name.** `WebHostLib/downloads.py` builds
+        its own on the way out --
+        `f"P{player_id}_{player_name}_{suuid(room_id)}{ending}"` -- so what
+        lands in their downloads folder is `P1_Klubb_<room>.apTAZ` regardless,
+        which is the format that was asked for and is the host's doing rather
+        than ours.
+
+        The client derives the playable `.bin` from whatever the file is
+        actually called, so both names work and the second double-click finds
+        the first one's output either way.
+        """
+        base = self.multiworld.get_out_file_name_base(self.player)
+        patch = TazContainer(
+            path=os.path.join(output_directory, base + PATCH_SUFFIX),
+            player=self.player,
+            player_name=self.player_name,
+            # NAMES IN, IDS OUT. `self.costumes` is what the logic and the
+            # item pool use; the disc is indexed by costume id. Converted here
+            # rather than in the client, so a patch file always holds ids and
+            # the client never has to know the world's item names.
+            costume_map={lv: _as_id(v) for lv, v in self.costumes.items()},
+            seed_name=self.multiworld.seed_name,
+        )
+        patch.write()

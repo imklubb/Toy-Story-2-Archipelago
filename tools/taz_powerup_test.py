@@ -613,8 +613,12 @@ def main():
     body = src[src.index("    def grant_effect(self, name):"):
                src.index("    def _squash_bit(self")]
     import re as _re
+    # _slippery is here because it ends in _install_state too -- it only picks
+    # which state and handler to ask for first. Anything else that grows a
+    # wrapper like that has to be added, and the test failing is the reminder.
     routed = set(_re.findall(
-        r'if name == "(\w+)":\s*\n\s*return self\.(?:_install_state|_squash)',
+        r'if name == "(\w+)":\s*\n\s*return self\.'
+        r'(?:_install_state|_squash|_slippery)',
         body))
     check("REQUEST_PATH is exactly what grant_effect routes through the "
           "request field", G.Game.REQUEST_PATH == routed,

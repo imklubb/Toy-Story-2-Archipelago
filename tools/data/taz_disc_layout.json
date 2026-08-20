@@ -1,0 +1,175 @@
+{
+ "image": "Taz - Wanted (USA) (En,Fr,De,Es,It).bin",
+ "bytes": 746983440,
+ "sectors": 317595,
+ "volume": "SLUS_20236",
+ "volume_sectors": 317595,
+ "block": 2048,
+ "files": [
+  {
+   "path": "SYSTEM.CNF",
+   "lba": 24,
+   "bytes": 57,
+   "sectors": 1
+  },
+  {
+   "path": "TAZ.PS2",
+   "lba": 25,
+   "bytes": 352354304,
+   "sectors": 172048
+  },
+  {
+   "path": "STREAMS.PS2",
+   "lba": 172073,
+   "bytes": 232785920,
+   "sectors": 113665
+  },
+  {
+   "path": "ICON.ICN",
+   "lba": 285738,
+   "bytes": 94592,
+   "sectors": 47
+  },
+  {
+   "path": "MODULES/BKERNEL.IRX",
+   "lba": 285785,
+   "bytes": 31107,
+   "sectors": 16
+  },
+  {
+   "path": "MODULES/BMUSIC.IRX",
+   "lba": 285801,
+   "bytes": 58544,
+   "sectors": 29
+  },
+  {
+   "path": "MODULES/BSOUND.IRX",
+   "lba": 285830,
+   "bytes": 5076,
+   "sectors": 3
+  },
+  {
+   "path": "MODULES/BSTREAM.IRX",
+   "lba": 285833,
+   "bytes": 36360,
+   "sectors": 18
+  },
+  {
+   "path": "MODULES/SDRDRV.IRX",
+   "lba": 285851,
+   "bytes": 6977,
+   "sectors": 4
+  },
+  {
+   "path": "MODULES/LIBSD.IRX",
+   "lba": 285855,
+   "bytes": 25397,
+   "sectors": 13
+  },
+  {
+   "path": "MODULES/MCMAN.IRX",
+   "lba": 285868,
+   "bytes": 90805,
+   "sectors": 45
+  },
+  {
+   "path": "MODULES/MCSERV.IRX",
+   "lba": 285913,
+   "bytes": 7353,
+   "sectors": 4
+  },
+  {
+   "path": "MODULES/PADMAN.IRX",
+   "lba": 285917,
+   "bytes": 44917,
+   "sectors": 22
+  },
+  {
+   "path": "MODULES/SIO2MAN.IRX",
+   "lba": 285939,
+   "bytes": 6553,
+   "sectors": 4
+  },
+  {
+   "path": "SPLSHSCR.PS2",
+   "lba": 285943,
+   "bytes": 38429328,
+   "sectors": 18765
+  },
+  {
+   "path": "TEXT.PS2",
+   "lba": 304708,
+   "bytes": 898912,
+   "sectors": 439
+  },
+  {
+   "path": "SLUS_202.36",
+   "lba": 305147,
+   "bytes": 4002736,
+   "sectors": 1955
+  },
+  {
+   "path": "MODULES/IOPRP243.IMG",
+   "lba": 307102,
+   "bytes": 253201,
+   "sectors": 124
+  },
+  {
+   "path": "BLITZ.PSS",
+   "lba": 307226,
+   "bytes": 7684100,
+   "sectors": 3753
+  },
+  {
+   "path": "INFOID.PSS",
+   "lba": 310979,
+   "bytes": 6389764,
+   "sectors": 3121
+  },
+  {
+   "path": "WARNER.PSS",
+   "lba": 314100,
+   "bytes": 6848516,
+   "sectors": 3345
+  }
+ ],
+ "data_end": 317445,
+ "tail_sectors": 150,
+ "gaps": [],
+ "taz_ps2_is_last": false,
+ "after_taz_ps2": [
+  "STREAMS.PS2",
+  "ICON.ICN",
+  "MODULES/BKERNEL.IRX",
+  "MODULES/BMUSIC.IRX",
+  "MODULES/BSOUND.IRX",
+  "MODULES/BSTREAM.IRX",
+  "MODULES/SDRDRV.IRX",
+  "MODULES/LIBSD.IRX",
+  "MODULES/MCMAN.IRX",
+  "MODULES/MCSERV.IRX",
+  "MODULES/PADMAN.IRX",
+  "MODULES/SIO2MAN.IRX",
+  "SPLSHSCR.PS2",
+  "TEXT.PS2",
+  "SLUS_202.36",
+  "MODULES/IOPRP243.IMG",
+  "BLITZ.PSS",
+  "INFOID.PSS",
+  "WARNER.PSS"
+ ],
+ "sector_kinds": {
+  "mode2form1": 317595
+ },
+ "blank_sectors": 1966,
+ "longest_blank_run": {
+  "lba": 317445,
+  "sectors": 150
+ },
+ "seal": {
+  "tried": 768,
+  "identical": 768,
+  "different": 0,
+  "skipped": 0
+ }
+}

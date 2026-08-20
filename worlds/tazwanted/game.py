@@ -550,6 +550,21 @@ LEVEL_ID_ASCII  = 0x46C4E0          # e.g. "icedome", "safari"
 
 # Save files. File 2/3 are the whole save block shifted by this much.
 
+# ------------------------------------------------------------- the front end
+#
+# Taz stands on the main menu doing idle animations, and while he is there he
+# is in a state of his own: 0x3C STATE_FRONTEND, or 0x26 STATE_FRONTENDUSE
+# while a menu is actually being worked. Both names are the game's, from the
+# pointer table at 0x00473BB0.
+#
+# That is the useful part. BEFORE the menu -- the boot logos, the Choose
+# Language screen, which is where players are told to connect -- no level has
+# been built, so there is no Taz object to be in a state at all and the read
+# comes back as nothing. So "Taz is in a front-end state" separates the main
+# menu from everything that precedes it without needing to know a level id,
+# and it cannot be true early, because the thing it reads does not exist yet.
+FRONTEND_STATES = frozenset({0x3C, 0x26})
+
 GAME_STATE_NAMES = {
     0: "Booting", 1: "Active", 3: "Paused",
     4: "Ninja Takedown/Results", 5: "Saving/Loading", 6: "Boot Load",
@@ -721,6 +736,201 @@ ELECTROCUTE_STATE = 0x1D           # STATE_ELECTROCUTED
 BUBBLEGUM_FN = 0x0024B7C0
 BUBBLEGUM_STATE = 0x3A             # STATE_BUBBLEGUM
 
+# Ice. 0x00218FC0(taz) is the game's own "put Taz on the slippery stuff", and
+# it is the model for the Slippery Trap because it is the thing the ice in
+# Ice Kingdome already calls. It picks between two states and two handlers:
+#
+#     spinning (0x0D)  ->  0x20 STATE_SPINONICE, handler 0x00218E88
+#     anything else    ->  0x1F STATE_ONICE,     handler 0x00218F30
+#
+# and it declines outright when Taz is already on ice, catatonic, or coming
+# out of water -- which is where NO_ICE_FROM comes from. Both handlers were
+# read off the two 0x002C44D8 call sites inside that function rather than
+# guessed; the same extraction run recovers EAT_BAD_FOOD_FN unchanged, which
+# is the check that the method works.
+# The slip itself, which is what Caleb reported the gum breaking during.
+# Named rather than left as a bare 0x03 so tools/taz_states.py can check it
+# against the game's own table like every other state constant.
+SLIDE_STATE = 0x03                 # STATE_SLIDE -- slipping over
+GETUPFROMSLIDE_STATE = 0x04        # STATE_GETUPFROMSLIDE -- and standing up
+SPINUP_STATE = 0x0C                # STATE_SPINUP
+SPIN_STATE = 0x0D                  # STATE_SPIN -- the middle of one
+SPINDOWN_STATE = 0x0E              # STATE_SPINDOWN
+
+ONICE_FN = 0x00218F30
+ONICE_STATE = 0x1F                 # STATE_ONICE
+SPINONICE_FN = 0x00218E88
+SPINONICE_STATE = 0x20             # STATE_SPINONICE
+PUT_ON_ICE_FN = 0x00218FC0         # the game's own, for reference
+
+# HOW THE ICE ACTUALLY STAYS UNDER HIM. This is the whole of the trap, and
+# the first version got it wrong in a way worth writing down.
+#
+# The state handlers at +0x108 are ONE-SHOT: the dispatcher at 0x00258C88
+# calls the function and then clears the field. 0x00218F30 plays the
+# animation "slipslide" on the way in. So asking for STATE_ONICE again --
+# which is what the first version did, every tenth of a second -- re-arms the
+# one-shot and REPLAYS the animation. On screen that is Taz starting to slip
+# over and over rather than sliding about, which is exactly what was reported.
+#
+# The state does not need re-asking. It needs its timer held down.
+#
+# STATE_ONICE's per-frame tick is 0x002524F4, reached through the state
+# dispatch table at 0x004A7910 (96 entries, index == state id). Its exit is
+# one test:
+#
+#     0025254C  lwc1   f0, 0xA0(v0)     the state object's timer
+#     00252550  c.lt.s f1, f0           0.3f < it ?
+#     00252554  bc1f   0x00252598       no  -> stay on the ice
+#                                       yes -> leave, through the game's own
+#                                              exit path at 0x002581D8
+#
+# and that timer is a plain float that Taz's own update adds the frame delta
+# to every frame:
+#
+#     002C47C0  lwc1 f0, 0xA0(v0)  /  add.s f0, f0, f2  /  swc1 f0, 0xA0(v0)
+#
+# A real ice volume zeroes it on every frame it is touching Taz --
+# 0x0021901C, `sw zero, 0xA0(v0)`, and note it does that BEFORE deciding
+# whether to ask for the state at all. So "standing on ice" IS "this float
+# was reset recently", and holding it at zero is not a trick: it is a
+# byte-for-byte copy of what the floor in Ice Kingdome does.
+#
+# Stop writing it and the state ends 0.3s later through the game's own exit,
+# which restores what it changed and picks the right state to return to. That
+# is the whole ending -- there is nothing to undo by hand.
+S_ICE_TIMER = 0xA0                 # float, in the state object
+ICE_TIMEOUT = 0.3                  # seconds without contact before it ends
+
+# THE GRIP -- documented, deliberately NOT written by the client.
+#
+#     0023BC08  jr ra
+#     0023BC0C  swc1 f12, 0x104(a0)      <- the entire function
+#
+# a setter for [taz+0x1C0]+0x104, 0.7 walking and 1.0 on the ice, called from
+# 62 places. 1.0.1 briefly wrote it, on the theory that a Taz who ate dynamite
+# mid-slide kept the ice's grip and glided through the explosion.
+#
+# A 50Hz recording says otherwise: the grip already reads 0.70 on the very
+# first frame of STATE_BADFOOD, with nothing of ours having written it. The
+# game restores it by itself. The constants stay because tools/taz_ice.py
+# reads them and its `check` verifies them against these; the writing does
+# not, because it was doing nothing.
+O_MOVE_PTR = 0x1C0                 # the movement object, on Taz
+M_GRIP = 0x104                     # float. 0.7 walking, 1.0 sliding
+GRIP_NORMAL_BITS = 0x3F333333      # 0.7f, exactly as the game writes it
+GRIP_ICE_BITS = 0x3F800000         # 1.0f
+
+# +0xA0 is NOT an ice field. Around twenty state handlers zero it on entry as
+# their own timer; STATE_ONICE's tick is the one that reads it against 0.3.
+# So it is only ever written while Taz is ON the ice, never speculatively.
+ICE_STATES = frozenset({ONICE_STATE, SPINONICE_STATE})
+
+# WHICH STATE EACH ONE-SHOT HANDLER BELONGS TO.
+#
+# Recovered from the 0x002C44D8 call sites, the same extraction that gets
+# EAT_BAD_FOOD_FN right, plus the two the client installs itself. It exists
+# for rescue_orphan -- see there for what it is for and the recording that
+# made it necessary.
+HANDLER_STATE = {
+    0x002765F8: 0x0D,               # STATE_SPIN
+    0x0018E2A0: 0x15,               # STATE_PROJECTILE
+    0x0021F390: 0x15,               # STATE_PROJECTILE, a second installer
+    ELECTROCUTE_FN: ELECTROCUTE_STATE,
+    ONICE_FN: ONICE_STATE,
+    SPINONICE_FN: SPINONICE_STATE,
+    BUBBLEGUM_FN: BUBBLEGUM_STATE,
+    EAT_BAD_FOOD_FN: EAT_BAD_FOOD_STATE,
+    0x00226AC8: 0x5F,               # STATE_ZAPPEDINTOTAZ
+}
+NO_ICE_FROM = frozenset({
+    0x14,      # STATE_KOIKFROMWATER -- climbing out, checked first of all
+    0x1F, 0x20,   # already on it
+    0x2C,      # STATE_CATATONIC
+})
+
+# ------------------------------------------------- the game's transition gate
+#
+# 0x002C4110(taz, wanted) decides whether Taz may go from the state he is in
+# to the one being asked for, and RETURNS ZERO WHEN THE ANSWER IS NO. Its
+# caller 0x002C44D8 -- the one the four request-path traps imitate -- installs
+# the handler only when that answer was yes:
+#
+#     v0 = 0x002C4110(taz, wanted)      ; writes +0x10C, clears +0x108
+#     if (v0) taz->state->handler = fn  ; only then
+#
+# _install_state did the two writes unconditionally and never asked. On a
+# combination the game refuses, that leaves the request field holding a state
+# the machine will not enter and the handler field holding a function for it.
+# That is the Bubble Gum bug: STATE_SLIDE is the FIRST entry in the gum's own
+# refusal table, so gum arriving mid-slip is precisely the case the engine
+# says no to, and the client said yes anyway.
+#
+# The gate is reproduced below rather than called, because calling into the
+# game needs a trampoline and this needs to answer on the client's own tick.
+# Everything in it was read out of the dump; check_transition_tables() in
+# tools/taz_states.py re-derives all of it and fails if it has drifted.
+#
+# Requesting STATE_BUBBLEGUM consults a jump table at 0x004B45E0 indexed by
+# the CURRENT state minus 3. These are the entries that land on the refusing
+# arm, 0x002C41DC:
+GUM_REFUSES_CURRENT = frozenset({
+    0x03, 0x06, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1D, 0x1E, 0x1F, 0x20, 0x21,
+    0x25, 0x27, 0x28, 0x2B, 0x2E, 0x2F, 0x38, 0x3A, 0x3B, 0x40, 0x41, 0x42,
+    0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x51, 0x52,
+})
+
+# And the mirror image: while Taz is ALREADY chewing gum, a second table at
+# 0x004B44A0 indexed by the REQUESTED state minus 3 refuses these. Dynamite
+# and ice are both in it, which is worth knowing -- a trap landing during the
+# gum is refused for the same reason in the other direction.
+IN_GUM_REFUSES_REQUEST = frozenset({
+    0x03, 0x07, 0x15, 0x16, 0x17, 0x18, 0x1F, 0x21, 0x25, 0x4C, 0x4D, 0x4F,
+    0x50, 0x51, 0x52,
+})
+
+# The current states that carry a rule of their own, ahead of the tables.
+PHONEBOX_STATE = 0x24                       # STATE_ENTERINGPHONEBOX
+VEHICLE_STATE = 0x19                        # STATE_VEHICLE
+CAUGHT_ALLOWS = frozenset({0x54, 0x00})     # netted: only the cage, or moving
+PHONEBOX_ALLOWS = frozenset({0x00})         # in the box: only moving
+SLIDE_REFUSES = frozenset({0x22})           # slipping: only PLAYANIMATION
+VEHICLE_ALLOWS = frozenset({0x08, 0x2C, 0x2D})   # driving: jump, or catatonic
+
+
+def transition_ok(current, wanted):
+    """Would the game let Taz go from `current` to `wanted`?
+
+    A faithful port of 0x002C4110's answer, for the states the client asks
+    for. A state with no rule of its own reaches the function's generic arm
+    and is accepted, which is why the default here is True and not False --
+    inventing a restriction the engine does not have is the mistake that
+    kept four traps waiting for a spin to end.
+
+    An unreadable state answers False. A trap that waits one more tick costs
+    nothing; one that jams the request field costs the run.
+    """
+    if current is None or wanted is None:
+        return False
+    if current == wanted:
+        return False                # already there; the game has nothing to do
+    # Current-state rules first, exactly as the function orders them.
+    if current == CAUGHT_STATE:                 # 0x59
+        return wanted in CAUGHT_ALLOWS
+    if current == PHONEBOX_STATE:
+        return wanted in PHONEBOX_ALLOWS
+    if current == VEHICLE_STATE:
+        return wanted in VEHICLE_ALLOWS
+    if current == SLIDE_STATE:
+        if wanted in SLIDE_REFUSES:
+            return False
+    if current == BUBBLEGUM_STATE:              # 0x3A
+        return wanted not in IN_GUM_REFUSES_REQUEST
+    # Then the requested-state rules.
+    if wanted == BUBBLEGUM_STATE:
+        return current not in GUM_REFUSES_CURRENT
+    return True
+
 # Squashing is the one that is not purely a state. SQUASHTAZ (0x00275430)
 # sets STATE_MOVESQUASHED and CLEARS bit 0x40 of [actor + 0x1F8];
 # UNSQUASHTAZ (0x002754A8) does nothing but put that bit back, and that is
@@ -734,6 +944,11 @@ SQUASH_BIT = 0x40
 SQUASH_STATE = 0x2E                # STATE_MOVESQUASHED
 S_ANIM      = 0x0B8      # the animation that goes with the state
 IDLE_STATE  = 0x0A       # standing still -- not 0x00, as once recorded
+# STATE_MOVE, index 0 in the game's own table. The one state the gate at
+# 0x002C4110 lets Taz into from almost anywhere, including out of a net and
+# out of the phone box, which is what makes it the right thing to ask for
+# when an effect has to hand control back.
+MOVE_STATE  = 0x00
 # Every state that means Taz died. Collected here because three separate
 # places were listing subsets of it and drifting apart.
 DEATH_STATES = frozenset({0x2C, 0x2D, 0x3D, 0x3E, 0x59, 0x5A})
@@ -742,7 +957,7 @@ B_CRATES      = 0x188
 
 COSTUME = {
     0x0: "Ninja", 0x1: "Cowboy", 0x3: "Christmas Reindeer", 0x5: "Surfer",
-    0x6: "DJ", 0x7: "Werewolf", 0x9: "Adventurer", 0xA: "Caveman",
+    0x6: "DJ", 0x7: "Werewolf", 0x9: "Adventurer", 0xA: "Tarzan",
     0xB: "Snowboarder", 0xC: "SWAT Officer", 0xD: "Skateboarder",
 }
 # DEATH_STATES was redefined here as {0x2C, 0x59}, nine lines below the real
@@ -840,6 +1055,14 @@ class TazPS2:
         anything that wrote to the save region aimed at a real player's file.
         It only ever appeared to work because the three bytes above it read
         zero.
+
+        AND -1 IS NOT THERE FROM THE START. MEASURED, session 25: 0x003FF2F0
+        is in the executable's INITIALISED .data, and what SLUS_202.36 ships
+        at it is `00`. So between the moment the ELF is loaded and the moment
+        the game first writes -1, this byte reads a perfectly well-formed
+        ZERO -- indistinguishable, by value, from the player having chosen
+        file 1. See `Client.file_prompt` for what that cost and what now
+        guards it; this function cannot tell the difference and does not try.
         """
         try:
             v = self.mem.read_u8(CURRENT_FILE)
@@ -1853,7 +2076,7 @@ GATE_TEXT = {
 # and set the real capacity here. Fitting alternatives at 10 or fewer:
 # "AP RANDO", "Archi Rando", "AP MODE".
 # Bumped each release; the version line is rebuilt from it.
-AP_VERSION = "1.0.0"
+AP_VERSION = "1.1.1"
 VERSION_LINE = f"Taz Wanted Archipelago Version {AP_VERSION}"
 
 # Each boss door shows a line of advice once its level is unlocked. In Open
@@ -2461,9 +2684,20 @@ WHAT IT DOES NOT OWN
   the save file, so a save state or a fresh file cannot cause a misfire.
 """
 
+import logging
 import math
 import struct
 import time
+
+# THE DIARY, by name rather than by import. `notify.py` configures this exact
+# logger -- propagate off, its own file, always on -- and `logging.getLogger`
+# hands back the same object to whoever asks for it. Fetching it by name means
+# this module records into `logs/Taz Diagnostics.txt` without importing
+# `notify`, which imports the emulator bridge that generation on a server does
+# not have. With no handler attached -- the headless paths -- a DEBUG record
+# falls to `logging.lastResort` and is dropped for being below WARNING, which
+# is silence rather than noise and nothing to remember.
+_diag = logging.getLogger("TazDiag")
 
 
 # `optional` because pcsx2_mem calls sys.exit when pine is absent, and
@@ -2493,7 +2727,7 @@ LEVEL_COSTUME = {
 }
 COSTUME_NAMES = {
     0x0: "Ninja", 0x1: "Cowboy", 0x3: "Christmas Reindeer", 0x5: "Surfer",
-    0x6: "DJ", 0x7: "Werewolf", 0x9: "Adventurer", 0xA: "Caveman",
+    0x6: "DJ", 0x7: "Werewolf", 0x9: "Adventurer", 0xA: "Tarzan",
     0xB: "Snowboarder", 0xC: "SWAT Officer", 0xD: "Skater",
 }
 COSTUME_BY_NAME = {v: k for k, v in COSTUME_NAMES.items()}
@@ -2757,6 +2991,37 @@ class Game:
 
     def ready(self):
         return self.alive() and self.in_world() and not self.demo_running()
+
+    # How long the front end must read that way before it is believed. Same
+    # reasoning as SAFE_HOLD: the client polls ten times a second and one
+    # sample can land on a pointer mid-swap during a screen change.
+    MENU_HOLD = 0.3
+
+    def at_main_menu(self):
+        """Is the player looking at the main menu right now?
+
+        Three things, and the middle one is the one that does the work:
+
+          the game is not showing a level      in_world() is False
+          Taz exists and is in a front-end state
+          it has read that way for MENU_HOLD
+
+        The boot logos and the Choose Language screen fail the second, because
+        the menu level has not been built and taz_state() has nothing to read.
+        A loaded save file fails the first.
+        """
+        if self.in_world():
+            self._menu_since = None
+            return False
+        st = self.taz_state()
+        if st is None or st not in T.FRONTEND_STATES:
+            self._menu_since = None
+            return False
+        now = time.time()
+        if getattr(self, "_menu_since", None) is None:
+            self._menu_since = now
+            return False
+        return now - self._menu_since >= self.MENU_HOLD
 
     # The client asks the GAME these, not TazPS2. Putting them only on
     # TazPS2 crashed every connect with AttributeError, and the test did not
@@ -3128,10 +3393,15 @@ class Game:
                 self._complete_wrote[target] = want
         return out
 
-    def enforce_costumes(self, granted_costumes):
-        """Block a level's phone booth unless its costume has been granted."""
+    def enforce_costumes(self, granted_costumes, level_costume=None):
+        """Block a level's phone booth unless its costume has been granted.
+
+        `level_costume` is THIS SEED's {level: costume id}. It defaults to the
+        unshuffled table so a 1.0.1 seed -- which carries no mapping -- behaves
+        exactly as it did.
+        """
         lid = self.level_id()
-        cid = LEVEL_COSTUME.get(lid)
+        cid = (level_costume or LEVEL_COSTUME).get(lid)
         addr = mem.deref(T.TAZ_PTR, T.O_COSTUME_PTR, T.C_COSTUME) \
             if mem else None
         if addr is None:
@@ -3347,12 +3617,43 @@ class Game:
             live = self._u32(entry)
             if live != orig_ptr and not (DOOR_SCRATCH_LO <= live
                                          < DOOR_SCRATCH_HI):
-                # Neither the shipping string nor one of ours. Something else
-                # owns this entry and overwriting it would lose the only copy
-                # of where the real text lives.
-                raise RuntimeError(
-                    f"string {idx} points at 0x{live:08X}, which is neither "
-                    f"the shipping 0x{orig_ptr:08X} nor our scratch")
+                # WE DO NOT RECOGNISE THIS ENTRY, so it is not ours to touch.
+                #
+                # MEASURED, session 25: the whole string region is OUTSIDE
+                # every loadable segment of SLUS_202.36. The ELF's image ends
+                # at 0x0052ABFC; the table sits at 0x0069D250 and the strings
+                # it points at run from 0x006A37A0 up past 0x006BB198. None of
+                # that is .data and none of it is .bss -- it does not exist
+                # until the game builds it, which is what the Choose Language
+                # screen is for. Until then the entry holds whatever the
+                # allocator last left there.
+                #
+                # THE FIRST FIX FOR THIS ONLY CAUGHT ZERO, and Caleb's next run
+                # produced `0x0001DD20`. Uninitialised memory is not zeroed
+                # memory -- there was never any reason to think it would be,
+                # and enumerating the garbage values is not a plan. The right
+                # statement is the one this branch now makes: an entry that is
+                # neither the shipping string nor one of ours is one we cannot
+                # reason about, whatever it happens to contain.
+                #
+                # IT NO LONGER RAISES, and that is deliberate rather than a
+                # softening. Both readings of an unrecognised entry -- the
+                # table is not built, or something else owns it -- want the
+                # SAME action, which is to leave it alone. The exception only
+                # ever changed who got told, and the answer to "tell the
+                # player, ten times a second, about a normal state of a game
+                # that has not finished booting" is no. It goes to the diary,
+                # which is always on and which is where somebody looking for
+                # this would look.
+                #
+                # Nothing is lost by waiting: `boss_door_text` re-asserts from
+                # the table on every tick, so a line gets its text on the first
+                # pass after it exists, and a half-built table simply writes
+                # the lines that are there.
+                _diag.debug("boss door string %d points at 0x%08X, which is "
+                            "neither the shipping 0x%08X nor our scratch -- "
+                            "left alone.", idx, live, orig_ptr)
+                continue
             want_ptr = buf if text is not None else orig_ptr
             want_len = len(text) if text is not None else orig_len
             # Silent. This happens on every hub the player walks into and
@@ -4233,7 +4534,8 @@ class Game:
     # Derived by SUBTRACTION rather than written out again, so the two sets
     # cannot drift apart. Everything in this project that was two hand-written
     # copies of one fact has eventually disagreed with itself.
-    REQUEST_PATH = {"dynamite", "electrocute", "bubblegum", "squash"}
+    REQUEST_PATH = {"dynamite", "electrocute", "bubblegum", "squash",
+                    "slippery"}
 
     SAFE_HOLD = 0.15                    # seconds it must stay that way
 
@@ -4243,6 +4545,41 @@ class Game:
 
     # See REQUEST_PATH. Spinning is deliberately not in here.
     NOT_PLAYABLE = UNSAFE_TO_INTERRUPT - SPIN_STATES
+
+    # WHILE ANY OF THESE IS RUNNING, THE SLIPPERY TRAP WAITS ITS TURN.
+    #
+    # Reported: eating dynamite mid-trap broke. The hold read "not on the
+    # ice" as "put him back on the ice" and yanked him out of the explosion.
+    # A real floor of ice would do the same -- 0x00218FC0 installs ONICE from
+    # STATE_BADFOOD quite happily -- so this is the trap being BETTER than the
+    # game rather than matching it, which is worth saying out loud.
+    #
+    # The list is not hand-written. GUM_REFUSES_CURRENT is the game's own
+    # answer to "is Taz in the middle of something that should not be handed
+    # a new effect", written down for the Bubble Gum transition, and it
+    # already covers the shock, both squashes, the gum, the pepper, sleep,
+    # every costume attack, the mouse, the ball, swinging, a vehicle, the
+    # water slide -- thirty-four states. Reusing it here means the two cannot
+    # drift apart and no future state has to be remembered twice.
+    #
+    # Minus the ice itself, or the trap would spend its whole life waiting
+    # for the thing it just did. Plus two additions:
+    #
+    #   STATE_BADFOOD   RECORDED, not derived. The gum table leaves it out --
+    #                   the engine is content to hand gum to a Taz eating
+    #                   dynamite -- but the ice is not gum, and this is the
+    #                   case that was reported.
+    #   NOT_PLAYABLE    drowning, falling, netted, caged, the rollercoaster,
+    #                   and being a mouse or a ball. Already respected before
+    #                   this existed; folded in so there is ONE list.
+    ICE_WAITS_FOR = ((T.GUM_REFUSES_CURRENT - T.ICE_STATES)
+                     | {T.EAT_BAD_FOOD_STATE}
+                     | NOT_PLAYABLE)
+
+    # A paused trap does not age, so twenty seconds of Slippery is twenty
+    # seconds of actually sliding. Capped, so a Taz who walks from one hazard
+    # into the next cannot end up slippery indefinitely.
+    ICE_PAUSE_CAP = 20.0
 
     # What the No Spinning trap actually cancels, which is NOT the same set.
     #
@@ -4264,7 +4601,7 @@ class Game:
     # that cage him.
     NO_SPIN_STATES = {0x0C, 0x0D}
 
-    TRAP_SECS = {"no_spin": 15.0, "squash": 10.0}
+    TRAP_SECS = {"no_spin": 15.0, "squash": 10.0, "slippery": 20.0}
     BOUNTY_STEP = 5000
 
     # Recovering from a transformed death. Spinning is what turns Taz back,
@@ -4629,6 +4966,8 @@ class Game:
                                        T.ELECTROCUTE_STATE)
         if name == "bubblegum":
             return self._install_state(T.BUBBLEGUM_FN, T.BUBBLEGUM_STATE)
+        if name == "slippery":
+            return self._slippery()
         if name == "squash":
             return self._squash()
         return self._grant_powerup(name)
@@ -4672,12 +5011,16 @@ class Game:
     def _install_state(self, handler, state):
         """Install a state handler and ask for its state.
 
-        Exactly what 0x002C44D8 does, in the same order: the handler first,
-        because the game reads it when the state is entered, and then the
-        request rather than the state itself -- the state field is driven
-        every frame and writing it directly loses the argument.
+        What 0x002C44D8 does, INCLUDING the part that was missing. That
+        function does not write anything unconditionally: it calls the gate
+        at 0x002C4110 first and installs the handler only if the gate said
+        yes. See transition_ok, which is that gate.
 
-        The game clears both within about a second, which is the trap
+        Returns "defer" when the game would refuse. The client leaves a
+        deferred effect at the head of the queue and asks again next tick,
+        so a refused trap arrives a moment later rather than never.
+
+        The game clears both fields within about a second, which is the trap
         having run, so there is nothing to hold or to end.
         """
         taz = mem.read_u32(T.TAZ_PTR) if mem else 0
@@ -4686,12 +5029,170 @@ class Game:
         obj = mem.read_u32(taz + T.O_STATE_PTR)
         if not mem.valid_ptr(obj):
             return None
+        # Read the state off the object we are about to write to, not through
+        # taz_state()'s own deref. One read, one object, no chance of the two
+        # disagreeing about which state object is current.
+        try:
+            current = mem.read_u8(obj + T.S_STATE)
+        except Exception:
+            return "defer"
+        if not T.transition_ok(current, state):
+            return "defer"
         try:
             mem.write_u32(obj + T.S_HANDLER, handler)
             mem.write_u32(obj + T.S_REQUEST, state)
         except Exception:
             return None
         return None
+
+    def _slippery(self):
+        """Put Taz on the ice. The Slippery Trap.
+
+        0x00218FC0 is the game's own version of this and it is copied rather
+        than improved on: spinning gets STATE_SPINONICE with its handler,
+        everything else gets STATE_ONICE with its own, and a Taz who is
+        already sliding about, catatonic, or climbing out of water is left
+        alone. Doing anything else here would be inventing ice physics the
+        game does not have.
+
+        This runs ONCE. What keeps him there is hold_traps holding the ice
+        timer down -- see S_ICE_TIMER. Asking for the state again would
+        replay the slip animation, which is the bug this replaced.
+        """
+        st = self.taz_state()
+        if st is None:
+            return "defer"
+        self._ice_seen = None
+        self._ice_owed = 0.0
+        if st in T.ICE_STATES:
+            # Already on it counts as landing. Refusing would send the trap
+            # back to the queue for as long as he happened to be sliding.
+            self._ice_entered = time.time()
+            return time.time() + self.TRAP_SECS["slippery"]
+        if st in T.NO_ICE_FROM:
+            return "defer"
+        if self._ice_write(st) == "defer":
+            return "defer"
+        return time.time() + self.TRAP_SECS["slippery"]
+
+    # The least often an entry may be asked for. Entering plays an animation,
+    # so if something ever fights this the visible cost is one slip start per
+    # half second rather than ten a second. It should not come up: with the
+    # timer held down the state does not end.
+    ICE_ENTER_GAP = 0.5
+
+    def _ice_write(self, st):
+        """Enter the ice from state `st`. The game's own choice of which.
+
+        0x0D and only 0x0D. The game tests the middle of the spin exactly --
+        not the SPIN_STATES set -- so SPINUP and SPINDOWN take the ordinary
+        ice branch. Widening it to the whole spin would be the same kind of
+        generalisation that put four traps in the defer list.
+
+        Rate limited, because this is the call that starts an animation.
+        """
+        now = time.time()
+        if now - getattr(self, "_ice_entered", 0.0) < self.ICE_ENTER_GAP:
+            return "defer"
+        if st == T.SPIN_STATE:
+            fn, want = T.SPINONICE_FN, T.SPINONICE_STATE
+        else:
+            fn, want = T.ONICE_FN, T.ONICE_STATE
+        got = self._install_state(fn, want)
+        if got != "defer":
+            self._ice_entered = now
+        return got
+
+    def rescue_orphan(self):
+        """Re-ask for a state whose handler leaving the ice swallowed.
+
+        RECORDED at 50 samples a second, with the trap running and a stick of
+        dynamite fired at t+8:
+
+            8.020  ONICE     request -1   handler 00000000
+            8.040  BADFOOD   request -1   handler 0024B8D0   <- never ran
+            8.060  MOVE      request -1   handler 0024B8D0
+            8.140  ONICE     request -1   handler 00000000
+
+        and the SAME dynamite, from STATE_MOVE, in the same session:
+
+            2.200  MOVE      request -1   handler 0024B8D0
+            2.220  BADFOOD   request -1   handler 00000000   <- ran
+                   ...and lasted 3.40 seconds
+
+        Leaving STATE_ONICE does not run the incoming state's handler. The
+        state changes, the handler is orphaned, and the new state falls
+        straight back out -- one frame of BADFOOD instead of three and a half
+        seconds of it. That is exactly "the vanilla dynamite does not land
+        while the trap is on", and no amount of standing aside fixes it,
+        because the damage is done in the frame the transition happens.
+
+        The signature is precise and cannot arise by accident: a handler
+        installed, NO request pending to carry it (-1), and Taz in some state
+        other than the one that handler belongs to. Asking again from
+        wherever he is now lands it properly -- the recording shows the very
+        same handler working from STATE_MOVE.
+
+        Returns the state it re-asked for, or None.
+        """
+        taz = mem.read_u32(T.TAZ_PTR) if mem else 0
+        if not mem or not mem.valid_ptr(taz):
+            return None
+        obj = mem.read_u32(taz + T.O_STATE_PTR)
+        if not mem.valid_ptr(obj):
+            return None
+        try:
+            fn = mem.read_u32(obj + T.S_HANDLER)
+            req = mem.read_u32(obj + S_REQUEST)
+            cur = mem.read_u8(obj + T.S_STATE)
+        except Exception:
+            return None
+        # A request still pending means the game has this in hand. Only a
+        # handler with nothing to carry it has been dropped.
+        if not fn or req != 0xFFFFFFFF:
+            return None
+        want = T.HANDLER_STATE.get(fn)
+        if want is None or cur == want:
+            return None
+        # Never our own ice. _ice_write owns that path and rate limits it;
+        # rescuing it here would be a second, unlimited way to replay the
+        # slip animation, which is the bug this whole trap started with.
+        if want in T.ICE_STATES:
+            return None
+        # And not while he is still ON the ice -- it would be swallowed again.
+        if cur in T.ICE_STATES or not T.transition_ok(cur, want):
+            return None
+        try:
+            mem.write_u32(obj + S_REQUEST, want)
+        except Exception:
+            return None
+        return want
+
+    def pin_ice(self):
+        """Hold the ice timer at zero, the way a floor of ice does.
+
+        Only while Taz is actually on the ice. +0xA0 is a shared per-state
+        timer -- around twenty handlers zero it on entry for their own
+        purposes -- so writing it in any other state would be reaching into
+        something else's bookkeeping.
+
+        Returns True if it wrote. No animation, no state change, nothing the
+        player can see except that he keeps sliding.
+        """
+        st = self.taz_state()
+        if st != T.ONICE_STATE:
+            # SPINONICE deliberately excluded: its tick does not read this
+            # timer at all. It ends when its own animation finishes, and
+            # letting it do that is what makes spinning on ice look right.
+            return False
+        a = mem.deref(T.TAZ_PTR, T.O_STATE_PTR, T.S_ICE_TIMER) if mem else None
+        if a is None:
+            return False
+        try:
+            mem.write_u32(a, 0)         # 0.0f is four zero bytes
+            return True
+        except Exception:
+            return False
 
     def _grant_powerup(self, name):
         spec = self.POWERUPS.get(name)
@@ -4841,6 +5342,26 @@ class Game:
         """Put bit 0x40 back, which is all UNSQUASHTAZ does."""
         self._squash_bit(True)
 
+    def end_slippery(self):
+        """End the Slippery Trap, which means: stop holding the timer down.
+
+        Nothing is written here, and that is the point. Once hold_traps stops
+        pinning +0xA0 it grows by the frame delta again and crosses 0.3 in
+        about a third of a second, and STATE_ONICE leaves through the game's
+        OWN exit at 0x002581D8 -- which restores the friction it changed,
+        re-enables the motion clamp it disabled, and picks the state to
+        return to from +0xB4.
+
+        Writing STATE_MOVE by hand, which is what this used to do, skipped
+        all of that. It also could not be right in general: the correct state
+        to return to depends on where Taz is standing, and the game already
+        works it out.
+
+        Returns True when there was something to end, purely so the client
+        has something to log.
+        """
+        return self.taz_state() in T.ICE_STATES
+
     def end_powerup(self, name):
         """Clear a powerup once its time is up."""
         spec = self.POWERUPS.get(name)
@@ -4866,9 +5387,53 @@ class Game:
         except Exception:
             pass
 
+    def _pause_ice(self, active, now):
+        """Is the Slippery Trap waiting for something else to finish?
+
+        Run BEFORE the expiry test in hold_traps, and it moves the deadline
+        rather than just skipping a tick -- otherwise a trap could expire on
+        the very tick it was standing aside, and the player would lose the
+        rest of it to a stick of dynamite.
+
+        Returns True while paused.
+        """
+        until = active.get("slippery")
+        if until is None:
+            self._ice_seen = None
+            self._ice_owed = 0.0
+            return False
+        last, self._ice_seen = getattr(self, "_ice_seen", None), now
+        st = self.taz_state()
+        if st is None or st not in self.ICE_WAITS_FOR:
+            return False
+        if last is None:
+            return True                 # first sight of it; nothing owed yet
+        owed = min(now - last,
+                   self.ICE_PAUSE_CAP - getattr(self, "_ice_owed", 0.0))
+        if owed <= 0:
+            # The cap. Stay paused -- interrupting an explosion is still
+            # wrong -- but stop paying for it, so the trap does end.
+            return True
+        self._ice_owed = getattr(self, "_ice_owed", 0.0) + owed
+        active["slippery"] = until + owed
+        return True
+
     def hold_traps(self, active):
         """Keep the timed effects applied. `active` maps name -> deadline."""
         now = time.time()
+        # FIRST, ahead of everything: something the ice dropped on the floor.
+        # Before _pause_ice, because the state it rescues is what the pause
+        # then stands aside for; and before anything can put Taz back on the
+        # ice on top of it.
+        self._ice_rescued = None
+        if "slippery" in active:
+            got = self.rescue_orphan()
+            if got is not None:
+                self._ice_rescued = got
+                # Hold the ice off while the rescued state gets going.
+                self._ice_entered = now
+        # Before the expiry test below, and before anything is written.
+        self._ice_paused = self._pause_ice(active, now)
         done = []
         for name, until in list(active.items()):
             if now >= until:
@@ -4902,6 +5467,34 @@ class Game:
                 continue
             if name == "squash":
                 continue          # nothing to hold; the bit does the work
+            if name == "slippery":
+                if self._ice_rescued is not None:
+                    # Just handed something back to the game. Let it start.
+                    continue
+                if self._ice_paused:
+                    # Something is happening to him -- a stick of dynamite, a
+                    # shock, a keeper. Let it finish. Nothing is written, and
+                    # the deadline has already been moved to pay it back.
+                    continue
+                # ON the ice: hold the timer down and touch nothing else.
+                # This is the whole trap. No state write, so no animation
+                # restart -- which is what "he keeps starting to slip" was.
+                if self.pin_ice():
+                    continue
+                st = self.taz_state()
+                if st == T.SPINONICE_STATE:
+                    # Spinning on ice runs its own animation to the end and
+                    # then hands back. Leave it completely alone; the tick
+                    # below will put him on the ice again when it is done.
+                    continue
+                # OFF the ice. Either the trap has just started, or a spin on
+                # ice finished, or something took him off it. Ask once, from a
+                # state the game would accept, and never out of a sequence the
+                # game is running itself -- a death or a capture finishes.
+                if st is None or st in T.NO_ICE_FROM or st in self.NOT_PLAYABLE:
+                    continue
+                self._ice_write(st)
+                continue
             if name == "no_spin":
                 # Detect on the real state field, act on the request field --
                 # they live in the same object, 0x10C apart. The detection was

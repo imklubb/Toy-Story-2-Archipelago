@@ -19,7 +19,7 @@ from . import _imports
 # Kivy differs from what this expects, simply gets no map tab.
 try:
     from kivy.core.image import Image as CoreImage      # noqa: F401
-    from kivy.graphics import Color, Ellipse, Rectangle
+    from kivy.graphics import Color, Ellipse, Mesh, Rectangle
     from kivy.uix.image import Image
     from kivy.uix.label import Label
     from kivy.uix.tabbedpanel import TabbedPanelItem
@@ -33,12 +33,24 @@ except Exception:                                       # pragma: no cover
     TabbedPanelItem = object
 
 
-# Three states, and only three. Colouring by TYPE told a player what a pin was
-# -- which the map already shows -- rather than the one thing they need at a
-# glance: can I get this now?
-IN_LOGIC = (0.16, 0.70, 0.24)       # green: reachable with what you have
-OUT_OF_LOGIC = (0.80, 0.16, 0.16)   # red: something is still missing
-CHECKED = (0.13, 0.13, 0.13)        # done
+# THE SAME COLOURS THE POPTRACKER PACK USES, and they are its numbers rather
+# than an eyeballed match: PopTracker builds a pin colour out of a bitmask of
+# what the location's sections report, and `MapWidget::StateColors` gives
+#
+#     0   #3f3f3f   done            1   #20ff20   available
+#     2   #cf1010   unavailable     8   #3040ff   checkable
+#
+# A player running both should not have to learn two colour languages, so the
+# client draws the same four.
+def _rgb(v):
+    return ((v >> 16) / 255.0, ((v >> 8) & 0xFF) / 255.0, (v & 0xFF) / 255.0)
+
+
+IN_LOGIC = _rgb(0x20FF20)           # green: reachable with what you have
+OUT_OF_LOGIC = _rgb(0xCF1010)       # red: something is still missing
+CHECKABLE = _rgb(0x3040FF)          # blue: you have what it needs, but the
+                                    # level itself is still shut
+CHECKED = _rgb(0x3F3F3F)            # done
 BOSS_LOCATION = {
     "Elephant Pong":  "BOSS 1: Gossamer Defeated",
     "Gladiatoons":    "BOSS 2: Daffy Defeated",
@@ -47,8 +59,23 @@ BOSS_LOCATION = {
     "The Hindenbird": "BOSS 5: Tweety Defeated",
 }
 
-DONE_COLOUR = (0.22, 0.22, 0.22)
+DONE_COLOUR = CHECKED
 PIN_RADIUS = 7
+# The costume markers are diamonds and deliberately smaller
+# than the square checks, exactly as in the tracker pack.
+COSTUME_RADIUS = 6
+
+
+def _diamond(cx, cy, r):
+    """A Kivy triangle-fan for a diamond centred on (cx, cy).
+
+    Kivy has no polygon primitive, so this is four vertices in
+    (x, y, u, v) form -- the texture coordinates are unused and zero.
+    """
+    return [cx, cy - r, 0, 0,
+            cx + r, cy, 0, 0,
+            cx, cy + r, 0, 0,
+            cx - r, cy, 0, 0]
 
 
 def load_maps() -> Optional[dict]:
@@ -70,13 +97,15 @@ class MapCanvas(Widget):
         self.done = set()          # fully checked
         self.logic = set()         # reachable with what the player has
         self.hidden = set()        # not used by this seed
+        self.checkable = set()     # has what it needs, cannot get there yet
         self.on_pick = None        # called with a pin when one is clicked
         self.bind(pos=lambda *_: self.redraw(),
                   size=lambda *_: self.redraw())
 
-    def set_state(self, done, hidden, logic=()):
+    def set_state(self, done, hidden, logic=(), checkable=()):
         self.done, self.hidden = set(done), set(hidden)
         self.logic = set(logic)
+        self.checkable = set(checkable)
         self.redraw()
 
     def on_touch_down(self, touch):
@@ -136,18 +165,34 @@ class MapCanvas(Widget):
                 # so the vertical axis is flipped here rather than in the data.
                 px = x + (pin["x"] / 100.0) * w
                 py = y + h - (pin["y"] / 100.0) * h
+                if i in self.done:
+                    fill = CHECKED
+                elif i in self.logic:
+                    fill = IN_LOGIC
+                elif i in self.checkable:
+                    fill = CHECKABLE
+                else:
+                    fill = OUT_OF_LOGIC
+
+                if pin.get("type") == "costume":
+                    # A DIAMOND, and smaller, because a costume marker is not
+                    # a check -- the same distinction the tracker draws.
+                    r = COSTUME_RADIUS
+                    Color(1, 1, 1, 0.9)
+                    Mesh(vertices=_diamond(px, py, r + 1.5),
+                         indices=[0, 1, 2, 3], mode="triangle_fan")
+                    Color(*fill, 1)
+                    Mesh(vertices=_diamond(px, py, r),
+                         indices=[0, 1, 2, 3], mode="triangle_fan")
+                    continue
+
                 # The border first, then the fill on top of it.
                 Color(1, 1, 1, 0.9)
                 # Squares with a border, matching the tracker's markers --
                 # circles read as decoration rather than as checks.
                 Rectangle(pos=(px - PIN_RADIUS - 1, py - PIN_RADIUS - 1),
                           size=(PIN_RADIUS * 2 + 2, PIN_RADIUS * 2 + 2))
-                if i in self.done:
-                    Color(*CHECKED, 1)
-                elif i in self.logic:
-                    Color(*IN_LOGIC, 1)
-                else:
-                    Color(*OUT_OF_LOGIC, 1)
+                Color(*fill, 1)
                 Rectangle(pos=(px - PIN_RADIUS, py - PIN_RADIUS),
                           size=(PIN_RADIUS * 2, PIN_RADIUS * 2))
 
@@ -205,6 +250,8 @@ class MapTab:
         self.show(names[0])
         return root
 
+    _last_owned: set = set()
+
     def _picked(self, pin, done, in_logic):
         """Say what is actually left on this pin.
 
@@ -212,6 +259,19 @@ class MapTab:
         checks and the player wants to know which. So the outstanding ones are
         named, with a count when there are too many to list.
         """
+        # A booth marker is not a check, so "in logic" is the wrong sentence
+        # for it entirely. It has one thing to say and it says it.
+        if pin.get("type") == "costume":
+            costume = (self._last_names.get(id(pin)) or ["?"])[0]
+            self.detail.text = (
+                f"{pin['name'].split(' - ')[0]}'s booth gives {costume}"
+                + ("  --  every catcher here is done" if done else
+                   "  --  you have it" if in_logic else
+                   "  --  you have it, but not the level yet"
+                   if costume in self._last_owned else
+                   f"  --  {costume} has not arrived yet"))
+            return
+
         state = "checked" if done else ("in logic" if in_logic
                                         else "NOT in logic")
         left = [n for n in self._last_names.get(id(pin), [])
@@ -263,8 +323,23 @@ class MapTab:
 
         owned = set(opt.get("_owned_items", ()))
         self._last_sent = set(sent_names)
+        self._last_owned = owned
+        # Which levels have nothing left that needs a costume. The main map
+        # already carries one grouped catcher pin per level, which is exactly
+        # the set the booth marker cares about, so this reads it rather than
+        # inventing a second idea of "finished".
+        catchers_done = {}
+        main = self.canvases.get("Main Map")
+        for pin in (main.pins if main else []):
+            if pin.get("type") != "catcher":
+                continue
+            names = self._locations_for("Main Map", pin, sand, dest,
+                                        start_s, start_d, goal)
+            catchers_done[pin["name"].split(" - ")[0]] = bool(names) and all(
+                n in sent_names for n in names)
+
         for name, canvas in self.canvases.items():
-            done, hidden, logic = set(), set(), set()
+            done, hidden, logic, checkable = set(), set(), set(), set()
             for i, pin in enumerate(canvas.pins):
                 kind = pin["type"]
                 if kind == "sandwich" and sand <= 0:
@@ -272,6 +347,10 @@ class MapTab:
                     continue
                 if kind == "destruction" and dest <= 0:
                     hidden.add(i)
+                    continue
+                if kind == "costume":
+                    self._costume_state(pin, catchers_done, owned, opt,
+                                        i, done, hidden, logic, checkable)
                     continue
                 names = self._locations_for(name, pin, sand, dest,
                                             start_s, start_d, goal)
@@ -282,7 +361,45 @@ class MapTab:
                     hidden.add(i)
                 elif self._reachable(name, pin, owned, opt):
                     logic.add(i)
-            canvas.set_state(done, hidden, logic)
+            canvas.set_state(done, hidden, logic, checkable)
+
+    def _costume_state(self, pin, catchers_done, owned, opt,
+                       i, done, hidden, logic, checkable):
+        """Which of the four states a booth marker is in.
+
+        The same four the PopTracker pack draws, decided the same way, so a
+        player running both is never told two different things:
+
+            hidden   the randomizer is off, so there is nothing to say
+            grey     every catcher in this level is checked already
+            red      the costume has not arrived; the client locks this booth
+            blue     you hold it, but cannot get into the level yet
+            green    both
+
+        The pairing comes from slot data's `costume_map` -- the same table the
+        client gates the booths on -- so the marker and the lock cannot
+        disagree.
+        """
+        from . import logic as L
+        if str(opt.get("random_costumes", "off")) == "off":
+            hidden.add(i)
+            return
+        raw = opt.get("costume_map") or {}
+        pairing = ({int(k): v for k, v in raw.items()} if raw
+                   else dict(L.LEVEL_COSTUME_NAME))
+        costume = pairing.get(pin.get("level"))
+        self._last_names[id(pin)] = [costume] if costume else []
+        if not costume:
+            hidden.add(i)
+            return
+        if catchers_done.get(pin["name"].split(" - ")[0]):
+            done.add(i)
+        elif costume not in owned:
+            pass                                    # red: it has not arrived
+        elif self._reachable("Main Map", pin, owned, opt):
+            logic.add(i)                            # green
+        else:
+            checkable.add(i)                        # blue
 
     def _reachable(self, map_name, pin, owned, opt=None):
         """Can the player get to this pin right now?
@@ -344,7 +461,16 @@ class MapTab:
             return f"{level} Bonus Game Unlock" in owned
         if kind == "catcher" or (kind == "group" and any(
                 m["type"] == "catcher" for m in pin.get("members", []))):
-            costume = L.LEVEL_COSTUME_NAME.get(lid if lid else 3)
+            # THIS SEED's costume for the level, not the vanilla one. Beating
+            # a catcher costs Taz whatever he is wearing, so the fight needs
+            # what that level's BOOTH gives -- and a shuffled seed moves it.
+            # Reading LEVEL_COSTUME_NAME here meant a `1 for 1` seed gated
+            # every catcher on an item the player did not need and ignored the
+            # one they did.
+            raw = (opt or {}).get("costume_map") or {}
+            pairing = ({int(k): v for k, v in raw.items()} if raw
+                       else dict(L.LEVEL_COSTUME_NAME))
+            costume = pairing.get(lid if lid else 3)
             return costume in owned if costume else True
         return True
 
