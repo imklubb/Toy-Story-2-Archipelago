@@ -246,7 +246,10 @@ class Coinsanity(Toggle):
     amount you gather in one go through a level. Keep that in mind when
     selecting your bundle amounts. You'll be gathering the same coins a lot.
     Your coins are also items that are sent to you based on your Coinsanity
-    Received Bundle Size as well. Make Hamm proud and get him some coins!"""
+    Received Bundle Size as well. Make Hamm proud and get him some coins!
+
+    Note: enemies automatically drop coins, and those coins are automatically
+    collected for you - you don't need to pick them up yourself."""
     display_name = "Coinsanity"
 
 
@@ -278,6 +281,17 @@ class CoinsanityReceivedBundleSize(Choice):
     option_25 = 25
     option_50 = 50
     default = 5
+
+
+class HammFiftyCoinChecks(DefaultOnToggle):
+    """Whether handing Hamm 50 coins in a level sends a check.
+
+    Turn this off if you would rather not farm 50 coins per level. This has no
+    effect on Coinsanity itself - coins still send checks and are still sent to
+    you exactly the same way. It only removes the ten "Hamm's 50 Coins Token"
+    checks. With them gone the coins you receive have nothing left to unlock, so
+    every Coin Bundle item becomes filler."""
+    display_name = "Hamm's 50 Coin Checks"
 
 
 class Lifesanity(Toggle):
@@ -440,13 +454,6 @@ class DisableFallingAnimation(Toggle):
     display_name = "Disable Falling Animation"
 
 
-class AutoSave(DefaultOnToggle):
-    """Auto saves your game to slot 10 every time you go to the map.
-    Highly recommend turning this on if you're worried about game overs.
-    They'll send you back to the title screen..."""
-    display_name = "Auto Save"
-
-
 class DiscLauncherFillPockets(DefaultOnToggle):
     """When you pick up Disc Launchers they will
     now go to the maximum you can hold!"""
@@ -538,7 +545,7 @@ class SkipSong(DefaultOnToggle):
 
 class DeathLink(Toggle):
     """If Buzz dies you kill everyone else that has Death Link on and vice
-    versa. Highly recommended to turn on Auto Save if you play with
+    versa. Highly recommended to turn on Never Game Over if you play with
     Death Link."""
     display_name = "Death Link"
 
@@ -575,6 +582,7 @@ class ToyStory2Options(PerGameCommonOptions):
     coinsanity:                         Coinsanity
     coinsanity_checks_bundle_size:      CoinsanityChecksBundleSize
     coinsanity_received_bundle_size:    CoinsanityReceivedBundleSize
+    hamm_fifty_coin_checks:             HammFiftyCoinChecks
     lifesanity:                         Lifesanity
     batterysanity:                      Batterysanity
     green_laser_sanity:                 GreenLaserSanity
@@ -598,7 +606,6 @@ class ToyStory2Options(PerGameCommonOptions):
     disc_launcher_fill_pockets:         DiscLauncherFillPockets
     on_screen_item_feed:                OnScreenItemFeed
     disable_falling_animation:          DisableFallingAnimation
-    auto_save:                          AutoSave
     start_every_level_with_full_health: StartEveryLevelWithFullHealth
     never_game_over:                    NeverGameOver
     # Music Randomizer
@@ -642,6 +649,7 @@ ts2_option_groups = [
         Coinsanity,
         CoinsanityChecksBundleSize,
         CoinsanityReceivedBundleSize,
+        HammFiftyCoinChecks,
         Lifesanity,
         Batterysanity,
         GreenLaserSanity,
@@ -665,7 +673,6 @@ ts2_option_groups = [
     OptionGroup("QOL", [
         SkipCutscenes,
         DisableFallingAnimation,
-        AutoSave,
         DiscLauncherFillPockets,
         StartEveryLevelWithFullHealth,
         NeverGameOver,

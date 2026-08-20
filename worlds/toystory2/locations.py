@@ -411,6 +411,14 @@ LOCATION_TABLE: Dict[str, TS2LocationData] = {
 
 # ── HELPER: locations by region ──────────────────────────────
 
+# Hamm's 50-coin turn-in checks, one per coin level. These are Base AP
+# locations (option=None) rather than Coinsanity ones, so the Hamm Fifty Coin
+# Checks toggle has to filter them by name.
+HAMM_LOCATIONS: Set[str] = {
+    name for name in LOCATION_TABLE if name.endswith("Hamm's 50 Coins Token")
+}
+
+
 def get_locations_for_region(region: str) -> Dict[str, TS2LocationData]:
     return {name: data for name, data in LOCATION_TABLE.items()
             if data.region == region}

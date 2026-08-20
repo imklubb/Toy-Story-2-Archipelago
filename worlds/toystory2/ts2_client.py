@@ -45,7 +45,7 @@ logger = logging.getLogger("Client")
 # We validate by checking a known memory signature instead
 GAME_NAME_ADDR    = (0x0A16A4, 4, "MainRAM")   # Should be 0x54532032 ("TS2\x00") in our shared area
 VALIDATE_ADDR     = (0x1FFFD0, 1, "MainRAM")    # We write 0xAB here on init to confirm shared mem
-SHARED_CONN_GEN   = (0x1FF96A, 1, "MainRAM")    # bumped each connect; Lua clears session state on change
+SHARED_CONN_GEN   = (0x1FE96A, 1, "MainRAM")    # bumped each connect; Lua clears session state on change
 
 # ============================================================
 # SHARED MEMORY MAP
@@ -78,33 +78,33 @@ SHARED_MOVE_UNLOCKS_HIGH   = (0x1FFFEF, 1, "MainRAM")  # bit 0 = rope
 SHARED_BOSS_DEFEATS        = (0x1FFFF2, 1, "MainRAM")  # bitmask
 
 # Coinsanity DETECTION (Lua writes how many bundles collected in-level; client reads)
-# Relocated to our clean scratch area (0x1FF971-0x1FF97A); the old 0x1FFFxx
+# Relocated to our clean scratch area (0x1FE971-0x1FE97A); the old 0x1FFFxx
 # addresses sat in the game's high stack/system RAM and read garbage, firing
 # every bundle on level entry.
-SHARED_COINS_ANDYS_HOUSE        = (0x1FF971, 1, "MainRAM")
-SHARED_COINS_NEIGHBORHOOD       = (0x1FF972, 1, "MainRAM")
-SHARED_COINS_CONSTRUCTION       = (0x1FF973, 1, "MainRAM")
-SHARED_COINS_ALLEYS             = (0x1FF974, 1, "MainRAM")
-SHARED_COINS_TOY_BARN           = (0x1FF975, 1, "MainRAM")
-SHARED_COINS_SPACE_LAND         = (0x1FF976, 1, "MainRAM")
-SHARED_COINS_ELEVATOR           = (0x1FF977, 1, "MainRAM")
-SHARED_COINS_PENTHOUSE          = (0x1FF978, 1, "MainRAM")
-SHARED_COINS_AIRPORT            = (0x1FF979, 1, "MainRAM")
-SHARED_COINS_TARMAC             = (0x1FF97A, 1, "MainRAM")
+SHARED_COINS_ANDYS_HOUSE        = (0x1FE971, 1, "MainRAM")
+SHARED_COINS_NEIGHBORHOOD       = (0x1FE972, 1, "MainRAM")
+SHARED_COINS_CONSTRUCTION       = (0x1FE973, 1, "MainRAM")
+SHARED_COINS_ALLEYS             = (0x1FE974, 1, "MainRAM")
+SHARED_COINS_TOY_BARN           = (0x1FE975, 1, "MainRAM")
+SHARED_COINS_SPACE_LAND         = (0x1FE976, 1, "MainRAM")
+SHARED_COINS_ELEVATOR           = (0x1FE977, 1, "MainRAM")
+SHARED_COINS_PENTHOUSE          = (0x1FE978, 1, "MainRAM")
+SHARED_COINS_AIRPORT            = (0x1FE979, 1, "MainRAM")
+SHARED_COINS_TARMAC             = (0x1FE97A, 1, "MainRAM")
 
 # Coin bundle ITEMS received (client writes count; Lua reads to grant coins to
 # spend). These are SEPARATE from the coinsanity detection counters above so the
 # two never feed back into each other.
-SHARED_COIN_ITEM_ANDYS_HOUSE    = (0x1FF9E6, 1, "MainRAM")
-SHARED_COIN_ITEM_NEIGHBORHOOD   = (0x1FF9E7, 1, "MainRAM")
-SHARED_COIN_ITEM_CONSTRUCTION   = (0x1FF9E8, 1, "MainRAM")
-SHARED_COIN_ITEM_ALLEYS         = (0x1FF9E9, 1, "MainRAM")
-SHARED_COIN_ITEM_TOY_BARN       = (0x1FF9EA, 1, "MainRAM")
-SHARED_COIN_ITEM_SPACE_LAND     = (0x1FF9EB, 1, "MainRAM")
-SHARED_COIN_ITEM_ELEVATOR       = (0x1FF9EC, 1, "MainRAM")
-SHARED_COIN_ITEM_PENTHOUSE      = (0x1FF9ED, 1, "MainRAM")
-SHARED_COIN_ITEM_AIRPORT        = (0x1FF9EE, 1, "MainRAM")
-SHARED_COIN_ITEM_TARMAC         = (0x1FF9EF, 1, "MainRAM")
+SHARED_COIN_ITEM_ANDYS_HOUSE    = (0x1FE9E6, 1, "MainRAM")
+SHARED_COIN_ITEM_NEIGHBORHOOD   = (0x1FE9E7, 1, "MainRAM")
+SHARED_COIN_ITEM_CONSTRUCTION   = (0x1FE9E8, 1, "MainRAM")
+SHARED_COIN_ITEM_ALLEYS         = (0x1FE9E9, 1, "MainRAM")
+SHARED_COIN_ITEM_TOY_BARN       = (0x1FE9EA, 1, "MainRAM")
+SHARED_COIN_ITEM_SPACE_LAND     = (0x1FE9EB, 1, "MainRAM")
+SHARED_COIN_ITEM_ELEVATOR       = (0x1FE9EC, 1, "MainRAM")
+SHARED_COIN_ITEM_PENTHOUSE      = (0x1FE9ED, 1, "MainRAM")
+SHARED_COIN_ITEM_AIRPORT        = (0x1FE9EE, 1, "MainRAM")
+SHARED_COIN_ITEM_TARMAC         = (0x1FE9EF, 1, "MainRAM")
 
 # Hamm "50 Coins" check DONE per coin level (client writes 1 when that level's
 # "Hamm's 50 Coins Token" location is in checked_locations). The Lua reads this to
@@ -112,16 +112,16 @@ SHARED_COIN_ITEM_TARMAC         = (0x1FF9EF, 1, "MainRAM")
 # checked_locations, so it persists across reconnects. Keyed by IN-GAME level id
 # (the value the Lua reads from A.LEVEL), one byte each in the free 0x1FF96x region.
 SHARED_HAMM_DONE = {
-    1:  (0x1FF960, 1, "MainRAM"),   # Andy's House
-    2:  (0x1FF961, 1, "MainRAM"),   # Andy's Neighborhood
-    4:  (0x1FF962, 1, "MainRAM"),   # Construction Yard
-    5:  (0x1FF963, 1, "MainRAM"),   # Alleys and Gullies
-    7:  (0x1FF964, 1, "MainRAM"),   # Al's Toy Barn
-    8:  (0x1FF965, 1, "MainRAM"),   # Al's Space Land
-    10: (0x1FF966, 1, "MainRAM"),   # Elevator Hop
-    11: (0x1FF967, 1, "MainRAM"),   # Al's Penthouse
-    13: (0x1FF968, 1, "MainRAM"),   # Airport Infiltration
-    14: (0x1FF969, 1, "MainRAM"),   # Tarmac Trouble
+    1:  (0x1FE960, 1, "MainRAM"),   # Andy's House
+    2:  (0x1FE961, 1, "MainRAM"),   # Andy's Neighborhood
+    4:  (0x1FE962, 1, "MainRAM"),   # Construction Yard
+    5:  (0x1FE963, 1, "MainRAM"),   # Alleys and Gullies
+    7:  (0x1FE964, 1, "MainRAM"),   # Al's Toy Barn
+    8:  (0x1FE965, 1, "MainRAM"),   # Al's Space Land
+    10: (0x1FE966, 1, "MainRAM"),   # Elevator Hop
+    11: (0x1FE967, 1, "MainRAM"),   # Al's Penthouse
+    13: (0x1FE968, 1, "MainRAM"),   # Airport Infiltration
+    14: (0x1FE969, 1, "MainRAM"),   # Tarmac Trouble
 }
 # Map in-game level id -> that level's Hamm location name (for checked_locations).
 HAMM_LOC_BY_LEVEL = {
@@ -140,56 +140,129 @@ HAMM_LOC_BY_LEVEL = {
 # Token checks collected, one byte per hover_id (7-21). Bits: 1=Hamm's 50 Coins,
 # 2=Missing Toys, 4=Race, 8=Hidden, 16=Boss. Lua writes, client reads.
 SHARED_TOKENS_COLLECTED = {
-    7:  (0x1FF9F0, 1, "MainRAM"),
-    8:  (0x1FF9F1, 1, "MainRAM"),
-    9:  (0x1FF9F2, 1, "MainRAM"),
-    10: (0x1FF9F3, 1, "MainRAM"),
-    11: (0x1FF9F4, 1, "MainRAM"),
-    12: (0x1FF9F5, 1, "MainRAM"),
-    13: (0x1FF9F6, 1, "MainRAM"),
-    14: (0x1FF9F7, 1, "MainRAM"),
-    15: (0x1FF9F8, 1, "MainRAM"),
-    16: (0x1FF9F9, 1, "MainRAM"),
-    17: (0x1FF9FA, 1, "MainRAM"),
-    18: (0x1FF9FB, 1, "MainRAM"),
-    19: (0x1FF9FC, 1, "MainRAM"),
-    20: (0x1FF9FD, 1, "MainRAM"),
-    21: (0x1FF9FE, 1, "MainRAM"),
+    7:  (0x1FE9F0, 1, "MainRAM"),
+    8:  (0x1FE9F1, 1, "MainRAM"),
+    9:  (0x1FE9F2, 1, "MainRAM"),
+    10: (0x1FE9F3, 1, "MainRAM"),
+    11: (0x1FE9F4, 1, "MainRAM"),
+    12: (0x1FE9F5, 1, "MainRAM"),
+    13: (0x1FE9F6, 1, "MainRAM"),
+    14: (0x1FE9F7, 1, "MainRAM"),
+    15: (0x1FE9F8, 1, "MainRAM"),
+    16: (0x1FE9F9, 1, "MainRAM"),
+    17: (0x1FE9FA, 1, "MainRAM"),
+    18: (0x1FE9FB, 1, "MainRAM"),
+    19: (0x1FE9FC, 1, "MainRAM"),
+    20: (0x1FE9FD, 1, "MainRAM"),
+    21: (0x1FE9FE, 1, "MainRAM"),
 }
 
 # Rex checks
-SHARED_REX_LOW                  = (0x1FF9C4, 1, "MainRAM")
-SHARED_REX_HIGH                 = (0x1FF9C5, 1, "MainRAM")
-SHARED_REX_SEED_LOW             = (0x1FF97B, 1, "MainRAM")
-SHARED_REX_SEED_HIGH            = (0x1FF97C, 1, "MainRAM")
+SHARED_REX_LOW                  = (0x1FE9C4, 1, "MainRAM")
+SHARED_REX_HIGH                 = (0x1FE9C5, 1, "MainRAM")
+SHARED_REX_SEED_LOW             = (0x1FE97B, 1, "MainRAM")
+SHARED_REX_SEED_HIGH            = (0x1FE97C, 1, "MainRAM")
 # On-screen item feed buffer (safe scratch region, not the game-used 0x1FFFxx top)
-FEED_SEQ_ADDR                   = (0x1FFA00, 1, "MainRAM")
-FEED_TEXT_BASE                  = 0x1FFA01
+FEED_SEQ_ADDR                   = (0x1FEA00, 1, "MainRAM")
+FEED_TEXT_BASE                  = 0x1FEA01
 # Normal-mode music map (22 bytes, index = natural track id, value = track to
 # play instead). Lives in 0x1FFBxx, which is clear of the item-feed text buffer
-# at 0x1FFA01-0x1FFA80. The valid flag is written LAST-ish and gates the Lua.
-MUSIC_MAP_VALID_ADDR            = (0x1FFB00, 1, "MainRAM")
-MUSIC_MAP_BASE                  = 0x1FFB01
+# at 0x1FEA01-0x1FEA80. The valid flag is written LAST-ish and gates the Lua.
+MUSIC_MAP_VALID_ADDR            = (0x1FEB00, 1, "MainRAM")
+MUSIC_MAP_BASE                  = 0x1FEB01
 MUSIC_MAP_LEN                   = 22
 # Lua bumps this counter on each debounced Select press; the client advances the
 # feed mode (Off->Sent->Received->Both->Off) whenever the value changes.
-FEED_CYCLE_ADDR                 = (0x1FF970, 1, "MainRAM")
+FEED_CYCLE_ADDR                 = (0x1FE970, 1, "MainRAM")
+
+# ── Lua beacon: health + version (moved in 2.2.1) ───────────────────────────
+# One 10-byte block ts2.lua rewrites every frame:
+#   +0..3  magic b"TS2\xA5"   +4  beat   +5  err
+#   +6..8  major, minor, patch      +9  reserved
+#
+# It lived at 0x1FFC00-0x1FFC04 up to the 2.2.0 beacon fix, which was wrong: that
+# LIVE GAME MEMORY (non-zero in 14/14 RAM dumps; 0x1FFC00 holds a pointer, and
+# 0x1FFC01 -- the one byte the old beacon left alone -- tracks the live pointer
+# at 0x1FFC0C in every Level Select dump). The 2.2.0 version publish at 0x1FFC02
+# overwrote the top half of that pointer 60 times a second, which is what froze
+# the game on the Level Select. See the HEALTH BEACON block in ts2.lua.
+# ── WHERE THE SHARED MAP LIVES ──────────────────────────────────────────────
+# The connector's scratch RAM is at 0x1FE8A0-0x1FEB16. It was at 0x1FF8A0-0x1FFB16
+# until 2.2.0; the whole block moved DOWN BY 0x1000 -- one hex digit, so every
+# relative offset, table stride and adjacent-byte assumption still holds exactly.
+#
+# It moved because the old block was not ours. shared_probe.lua, run with ts2.lua
+# UNLOADED so the game runs vanilla, caught the game writing bytes we claimed in
+# every level: the lifesanity table and Potato Head exchanged flags at
+# 0x1FF9D8-E4, coin-item bytes at 0x1FF9E8-EB, most of the item-feed buffer at
+# 0x1FFA00-8B, and all 23 bytes of the music map at 0x1FFB00-B16. SHARED_LIFE[14]
+# sat at 0x1FF9E0, which is byte 0 of a pointer (0x800BB800) the game keeps while
+# in Tarmac Trouble, and ts2.lua re-asserted it EVERY FRAME with lifesanity on.
+# That was the in-level freeze.
+#
+# A HOME MUST PASS TWO TESTS, and the first attempt at this move failed by
+# checking only one. It went to 0x1FF0A0, inside a range the probe called free
+# because nothing ever wrote it -- that range is the PlayStation disc header the
+# BIOS loads once at boot: 0x20 padding and the string "PLAYSTATION". Every
+# connector byte there read 0x20 instead of 0, so the cutscene trap fired, the
+# settings were garbage and phantom checks were sent. So, both of:
+#   1. shared_probe.lua reports it never written across the levels that matter;
+#   2. it reads ZERO in every RAM dump.
+# Static is not free. 0x1FE8A0-0x1FEB16 passes both for all 324 bytes, across 12
+# levels and 16 dumps, and sits inside a 3,456-byte free run with 2,208 bytes of
+# margin below it and 617 above.
+#
+# The MAGIC is the other half of the fix. Reading three bare bytes could not
+# distinguish "an old ts2.lua published nothing" from "I am reading the game's
+# own data", so an old ts2.lua produced either silence or a nonsense version
+# instead of the mismatch warning it was supposed to produce. No magic now means
+# exactly one thing: whatever ts2.lua is loaded, it is not this release.
+#
+# BizHawk CATCHES errors raised inside a Lua event callback -- it prints them to
+# the Lua Console and keeps the script running -- so when the TS2 half of the
+# connector dies, nothing on this side breaks. The socket stays up, reads keep
+# succeeding, and the player just silently stops getting checks with no clue why.
+# This lets us say so in the AP client log, which is the artefact players
+# actually send when they report a problem.
+LUA_BEACON_ADDR                 = (0x1FE8A0, 10, "MainRAM")
+LUA_BEACON_MAGIC                = b"TS2\xA5"
+LUA_BEACON_BEAT, LUA_BEACON_ERR = 4, 5
+LUA_BEACON_VER                  = 6             # major, minor, patch
+
+# ── environment checks (2.2.0) ──────────────────────────────────────────────
+EXPECTED_LUA_VERSION            = (2, 2, 0)     # must match TS2_VERSION in ts2.lua
+MIN_AP_VERSION                  = (0, 6, 4)     # must match archipelago.json
+
+# Disc check. Every address ts2.lua patches is revision-specific, so on the wrong
+# disc our writes land in the middle of unrelated code. Rather than try to
+# fingerprint each release, verify that the instructions we depend on are still
+# where we expect: these are all at addresses ts2.lua NEVER writes, taken from a
+# verified NTSC-U SLUS-00893 (non-REV) image.
+DISC_SIGNATURE = (
+    (0x049790, 0x3C02800A),   # lui  $v0, 0x800A      - jump handler, button word
+    (0x04979C, 0x30424000),   # andi $v0, $v0, 0x4000 - the Cross/X test
+    (0x049814, 0x8602008C),   # lh   $v0, 140($s0)    - normal jump path
+    (0x04B3F4, 0x8F82056C),   # lw   $v0, 1388($gp)   - pole attach state
+    (0x04CCD0, 0x30420400),   # andi $v0, $v0, 0x0400 - the visor L1 test
+)
+DISC_SERIAL_ADDR                = (0x00943C, 13, "MainRAM")
+DISC_SERIAL_EXPECTED            = b"SLUS_008.93"
 
 # Prospector open mode unlock
-SHARED_PROSPECTOR_UNLOCK        = (0x1FF9C6, 1, "MainRAM")
+SHARED_PROSPECTOR_UNLOCK        = (0x1FE9C6, 1, "MainRAM")
 
 # Goal breakdown for the in-game #12 "Missing Goal Conditions" flashing message +
 # the goal-gate shorthand label (open mode). FLAGS bitmask: b0 tokens unmet,
-# b1 bosses unmet, b2 level-unlock unmet. The Lua reads these at 0x1FF96C-0x1FF96F.
+# b1 bosses unmet, b2 level-unlock unmet. The Lua reads these at 0x1FE96C-0x1FE96F.
 # NOTE: these live in the SAFE low-shared region (alongside the game-mode mirror at
-# 0x1FF97D). They were previously at 0x1FFFF3-F6, which is past the end of the
+# 0x1FE97D). They were previously at 0x1FFFF3-F6, which is past the end of the
 # validated shared map (last byte 0x1FFFF2) in the top-of-RAM region the game
 # corrupts -- the client's writes there were being stomped, so the in-game goal
 # label/popup read 0 ("locked" / "missing goal conditions").
-SHARED_GOAL_FLAGS               = (0x1FF96C, 1, "MainRAM")
-SHARED_GOAL_BOSS_DEF            = (0x1FF96D, 1, "MainRAM")
-SHARED_GOAL_BOSS_REQ           = (0x1FF96E, 1, "MainRAM")
-SHARED_GOAL_TOK_REQ            = (0x1FF96F, 1, "MainRAM")
+SHARED_GOAL_FLAGS               = (0x1FE96C, 1, "MainRAM")
+SHARED_GOAL_BOSS_DEF            = (0x1FE96D, 1, "MainRAM")
+SHARED_GOAL_BOSS_REQ           = (0x1FE96E, 1, "MainRAM")
+SHARED_GOAL_TOK_REQ            = (0x1FE96F, 1, "MainRAM")
 
 # ── DESPAWN SEEDS (server -> Lua, one direction only) ─────────────────────────
 # The AP server is the source of truth for what's collected. Each tick the client
@@ -201,140 +274,140 @@ SHARED_GOAL_TOK_REQ            = (0x1FF96F, 1, "MainRAM")
 # This is the same one-direction seed pattern Rex/Potato Head already use, which
 # is why those survive resets. Only the current level needs publishing (the Lua
 # only acts on the level it's in), so 1 byte per category suffices.
-SHARED_DESPAWN_BATTERY          = (0x1FF97F, 1, "MainRAM")
-SHARED_DESPAWN_LIFE             = (0x1FF980, 1, "MainRAM")
-SHARED_DESPAWN_LASER            = (0x1FF9C7, 1, "MainRAM")
-SHARED_DESPAWN_TOY              = (0x1FF9FF, 1, "MainRAM")
+SHARED_DESPAWN_BATTERY          = (0x1FE97F, 1, "MainRAM")
+SHARED_DESPAWN_LIFE             = (0x1FE980, 1, "MainRAM")
+SHARED_DESPAWN_LASER            = (0x1FE9C7, 1, "MainRAM")
+SHARED_DESPAWN_TOY              = (0x1FE9FF, 1, "MainRAM")
 # Part-collected seed: one bit per Potato-Head level indicating the "Missing X"
 # pickup check is done. The Lua uses it to decide whether to keep re-spawning the
 # world pickup (by clearing the gadget-unlock bit) — once collected, it stops.
 # Bit order: 0=Andy's House(Ear/Shield), 1=Construction(Eye/Disc),
 # 2=Al's Toy Barn(Arm/Rocket), 3=Elevator Hop(Foot/Grapple),
 # 4=Airport(Mouth/Hover).
-SHARED_DESPAWN_PART             = (0x1FF9C0, 1, "MainRAM")
+SHARED_DESPAWN_PART             = (0x1FE9C0, 1, "MainRAM")
 # Part-exchanged seed: one bit per Potato-Head level indicating "Give Potato Head
 # His X" is done. Same bit order as SHARED_DESPAWN_PART. Lets the Lua keep Potato
 # Head in his post-gift state across resets without trusting the garbage-prone
 # exchanged_flag RAM byte.
-SHARED_DESPAWN_PART_EXCH        = (0x1FF9C1, 1, "MainRAM")
+SHARED_DESPAWN_PART_EXCH        = (0x1FE9C1, 1, "MainRAM")
 
 # Traps queue
-SHARED_TRAP_NARROW_VISION       = (0x1FF981, 1, "MainRAM")
-SHARED_TRAP_INVINCIBLE_ENEMIES  = (0x1FF982, 1, "MainRAM")
-SHARED_TRAP_FREEZE_BUZZ         = (0x1FF983, 1, "MainRAM")
-SHARED_TRAP_CUTSCENE            = (0x1FF984, 1, "MainRAM")
-SHARED_TRAP_DAMAGE_BUZZ         = (0x1FF985, 1, "MainRAM")
-SHARED_DEATH_LINK_QUEUE         = (0x1FF986, 1, "MainRAM")
+SHARED_TRAP_NARROW_VISION       = (0x1FE981, 1, "MainRAM")
+SHARED_TRAP_INVINCIBLE_ENEMIES  = (0x1FE982, 1, "MainRAM")
+SHARED_TRAP_FREEZE_BUZZ         = (0x1FE983, 1, "MainRAM")
+SHARED_TRAP_CUTSCENE            = (0x1FE984, 1, "MainRAM")
+SHARED_TRAP_DAMAGE_BUZZ         = (0x1FE985, 1, "MainRAM")
+SHARED_DEATH_LINK_QUEUE         = (0x1FE986, 1, "MainRAM")
 SHARED_TRAP_DIZZY_BUZZ          = (0x1FFFD2, 1, "MainRAM")  # high region (low trap block full)
 
 # Filler items
-SHARED_FILLER_EXTRA_LIFE        = (0x1FF987, 1, "MainRAM")
-SHARED_FILLER_HEALTH_UP         = (0x1FF988, 1, "MainRAM")
-SHARED_FILLER_INVINCIBLE_BUZZ   = (0x1FF96B, 1, "MainRAM")
+SHARED_FILLER_EXTRA_LIFE        = (0x1FE987, 1, "MainRAM")
+SHARED_FILLER_HEALTH_UP         = (0x1FE988, 1, "MainRAM")
+SHARED_FILLER_INVINCIBLE_BUZZ   = (0x1FE96B, 1, "MainRAM")
 
 # Mr. Potato Head parts collected flags
-SHARED_EAR_COLLECTED            = (0x1FF989, 1, "MainRAM")
-SHARED_EYE_COLLECTED            = (0x1FF98A, 1, "MainRAM")
-SHARED_ARM_COLLECTED            = (0x1FF98B, 1, "MainRAM")
-SHARED_FOOT_COLLECTED           = (0x1FF98C, 1, "MainRAM")
-SHARED_MOUTH_COLLECTED          = (0x1FF98D, 1, "MainRAM")
+SHARED_EAR_COLLECTED            = (0x1FE989, 1, "MainRAM")
+SHARED_EYE_COLLECTED            = (0x1FE98A, 1, "MainRAM")
+SHARED_ARM_COLLECTED            = (0x1FE98B, 1, "MainRAM")
+SHARED_FOOT_COLLECTED           = (0x1FE98C, 1, "MainRAM")
+SHARED_MOUTH_COLLECTED          = (0x1FE98D, 1, "MainRAM")
 
 # Mr. Potato Head parts received flags
-SHARED_EAR_RECEIVED             = (0x1FF98E, 1, "MainRAM")
-SHARED_EYE_RECEIVED             = (0x1FF98F, 1, "MainRAM")
-SHARED_ARM_RECEIVED             = (0x1FF990, 1, "MainRAM")
-SHARED_FOOT_RECEIVED            = (0x1FF991, 1, "MainRAM")
-SHARED_MOUTH_RECEIVED           = (0x1FF992, 1, "MainRAM")
+SHARED_EAR_RECEIVED             = (0x1FE98E, 1, "MainRAM")
+SHARED_EYE_RECEIVED             = (0x1FE98F, 1, "MainRAM")
+SHARED_ARM_RECEIVED             = (0x1FE990, 1, "MainRAM")
+SHARED_FOOT_RECEIVED            = (0x1FE991, 1, "MainRAM")
+SHARED_MOUTH_RECEIVED           = (0x1FE992, 1, "MainRAM")
 
 # Mr. Potato Head parts exchanged (turned in) flags
-SHARED_EAR_EXCHANGED            = (0x1FF9E1, 1, "MainRAM")
-SHARED_EYE_EXCHANGED            = (0x1FF9E2, 1, "MainRAM")
-SHARED_ARM_EXCHANGED            = (0x1FF9E3, 1, "MainRAM")
-SHARED_FOOT_EXCHANGED           = (0x1FF9E4, 1, "MainRAM")
-SHARED_MOUTH_EXCHANGED          = (0x1FF9E5, 1, "MainRAM")
+SHARED_EAR_EXCHANGED            = (0x1FE9E1, 1, "MainRAM")
+SHARED_EYE_EXCHANGED            = (0x1FE9E2, 1, "MainRAM")
+SHARED_ARM_EXCHANGED            = (0x1FE9E3, 1, "MainRAM")
+SHARED_FOOT_EXCHANGED           = (0x1FE9E4, 1, "MainRAM")
+SHARED_MOUTH_EXCHANGED          = (0x1FE9E5, 1, "MainRAM")
 
 # Gadget received flags
-SHARED_GADGET_COSMIC_ANDYS      = (0x1FF993, 1, "MainRAM")
-SHARED_GADGET_ROCKET_NEIGHBORHOOD=(0x1FF994, 1, "MainRAM")
-SHARED_GADGET_DISC_CONSTRUCTION = (0x1FF995, 1, "MainRAM")
-SHARED_GADGET_GRAPPLE_ALLEYS    = (0x1FF996, 1, "MainRAM")
-SHARED_GADGET_DISC_ALLEYS       = (0x1FF997, 1, "MainRAM")
-SHARED_GADGET_ROCKET_ALLEYS     = (0x1FF998, 1, "MainRAM")
-SHARED_GADGET_ROCKET_TOYBARN    = (0x1FF999, 1, "MainRAM")
-SHARED_GADGET_DISC_TOYBARN      = (0x1FF99A, 1, "MainRAM")
-SHARED_GADGET_HOVER_TOYBARN     = (0x1FF99B, 1, "MainRAM")
-SHARED_GADGET_COSMIC_SPACELAND  = (0x1FF99C, 1, "MainRAM")
-SHARED_GADGET_GRAPPLE_ELEVATOR  = (0x1FF99D, 1, "MainRAM")
-SHARED_GADGET_COSMIC_PENTHOUSE  = (0x1FF99E, 1, "MainRAM")
-SHARED_GADGET_HOVER_AIRPORT     = (0x1FF99F, 1, "MainRAM")
-SHARED_GADGET_ROCKET_TARMAC     = (0x1FF9A0, 1, "MainRAM")
+SHARED_GADGET_COSMIC_ANDYS      = (0x1FE993, 1, "MainRAM")
+SHARED_GADGET_ROCKET_NEIGHBORHOOD=(0x1FE994, 1, "MainRAM")
+SHARED_GADGET_DISC_CONSTRUCTION = (0x1FE995, 1, "MainRAM")
+SHARED_GADGET_GRAPPLE_ALLEYS    = (0x1FE996, 1, "MainRAM")
+SHARED_GADGET_DISC_ALLEYS       = (0x1FE997, 1, "MainRAM")
+SHARED_GADGET_ROCKET_ALLEYS     = (0x1FE998, 1, "MainRAM")
+SHARED_GADGET_ROCKET_TOYBARN    = (0x1FE999, 1, "MainRAM")
+SHARED_GADGET_DISC_TOYBARN      = (0x1FE99A, 1, "MainRAM")
+SHARED_GADGET_HOVER_TOYBARN     = (0x1FE99B, 1, "MainRAM")
+SHARED_GADGET_COSMIC_SPACELAND  = (0x1FE99C, 1, "MainRAM")
+SHARED_GADGET_GRAPPLE_ELEVATOR  = (0x1FE99D, 1, "MainRAM")
+SHARED_GADGET_COSMIC_PENTHOUSE  = (0x1FE99E, 1, "MainRAM")
+SHARED_GADGET_HOVER_AIRPORT     = (0x1FE99F, 1, "MainRAM")
+SHARED_GADGET_ROCKET_TARMAC     = (0x1FE9A0, 1, "MainRAM")
 
 # Missing toys collected/received counts per coin level
 SHARED_TOY_COLLECTED = {
-    1:  (0x1FF9A1, 1, "MainRAM"),
-    2:  (0x1FF9A2, 1, "MainRAM"),
-    4:  (0x1FF9A3, 1, "MainRAM"),
-    5:  (0x1FF9A4, 1, "MainRAM"),
-    7:  (0x1FF9A5, 1, "MainRAM"),
-    8:  (0x1FF9A6, 1, "MainRAM"),
-    10: (0x1FF9A7, 1, "MainRAM"),
-    11: (0x1FF9A8, 1, "MainRAM"),
-    13: (0x1FF9A9, 1, "MainRAM"),
-    14: (0x1FF9AA, 1, "MainRAM"),
+    1:  (0x1FE9A1, 1, "MainRAM"),
+    2:  (0x1FE9A2, 1, "MainRAM"),
+    4:  (0x1FE9A3, 1, "MainRAM"),
+    5:  (0x1FE9A4, 1, "MainRAM"),
+    7:  (0x1FE9A5, 1, "MainRAM"),
+    8:  (0x1FE9A6, 1, "MainRAM"),
+    10: (0x1FE9A7, 1, "MainRAM"),
+    11: (0x1FE9A8, 1, "MainRAM"),
+    13: (0x1FE9A9, 1, "MainRAM"),
+    14: (0x1FE9AA, 1, "MainRAM"),
 }
 SHARED_TOY_RECEIVED = {
-    1:  (0x1FF9AB, 1, "MainRAM"),
-    2:  (0x1FF9AC, 1, "MainRAM"),
-    4:  (0x1FF9AD, 1, "MainRAM"),
-    5:  (0x1FF9AE, 1, "MainRAM"),
-    7:  (0x1FF9AF, 1, "MainRAM"),
-    8:  (0x1FF9B0, 1, "MainRAM"),
-    10: (0x1FF9B1, 1, "MainRAM"),
-    11: (0x1FF9B2, 1, "MainRAM"),
-    13: (0x1FF9B3, 1, "MainRAM"),
-    14: (0x1FF9B4, 1, "MainRAM"),
+    1:  (0x1FE9AB, 1, "MainRAM"),
+    2:  (0x1FE9AC, 1, "MainRAM"),
+    4:  (0x1FE9AD, 1, "MainRAM"),
+    5:  (0x1FE9AE, 1, "MainRAM"),
+    7:  (0x1FE9AF, 1, "MainRAM"),
+    8:  (0x1FE9B0, 1, "MainRAM"),
+    10: (0x1FE9B1, 1, "MainRAM"),
+    11: (0x1FE9B2, 1, "MainRAM"),
+    13: (0x1FE9B3, 1, "MainRAM"),
+    14: (0x1FE9B4, 1, "MainRAM"),
 }
 
 # Battery sanity bitmasks
 SHARED_BATTERY = {
-    1:  (0x1FF9B5, 1, "MainRAM"),
-    2:  (0x1FF9B6, 1, "MainRAM"),
-    6:  (0x1FF9B7, 1, "MainRAM"),
-    4:  (0x1FF9B8, 1, "MainRAM"),
-    5:  (0x1FF9B9, 1, "MainRAM"),
-    7:  (0x1FF9BA, 1, "MainRAM"),
-    8:  (0x1FF9BB, 1, "MainRAM"),
-    9:  (0x1FF9BC, 1, "MainRAM"),
-    11: (0x1FF9BD, 1, "MainRAM"),
-    13: (0x1FF9BE, 1, "MainRAM"),
-    14: (0x1FF9BF, 1, "MainRAM"),
+    1:  (0x1FE9B5, 1, "MainRAM"),
+    2:  (0x1FE9B6, 1, "MainRAM"),
+    6:  (0x1FE9B7, 1, "MainRAM"),
+    4:  (0x1FE9B8, 1, "MainRAM"),
+    5:  (0x1FE9B9, 1, "MainRAM"),
+    7:  (0x1FE9BA, 1, "MainRAM"),
+    8:  (0x1FE9BB, 1, "MainRAM"),
+    9:  (0x1FE9BC, 1, "MainRAM"),
+    11: (0x1FE9BD, 1, "MainRAM"),
+    13: (0x1FE9BE, 1, "MainRAM"),
+    14: (0x1FE9BF, 1, "MainRAM"),
 }
 
 # Life sanity bitmasks
 SHARED_LIFE = {
-    1:  (0x1FF9D9, 1, "MainRAM"),
-    2:  (0x1FF9DA, 1, "MainRAM"),
-    4:  (0x1FF9DB, 1, "MainRAM"),
-    5:  (0x1FF9DC, 1, "MainRAM"),
-    7:  (0x1FF9DD, 1, "MainRAM"),
-    8:  (0x1FF9DE, 1, "MainRAM"),
-    11: (0x1FF9DF, 1, "MainRAM"),
-    14: (0x1FF9E0, 1, "MainRAM"),
+    1:  (0x1FE9D9, 1, "MainRAM"),
+    2:  (0x1FE9DA, 1, "MainRAM"),
+    4:  (0x1FE9DB, 1, "MainRAM"),
+    5:  (0x1FE9DC, 1, "MainRAM"),
+    7:  (0x1FE9DD, 1, "MainRAM"),
+    8:  (0x1FE9DE, 1, "MainRAM"),
+    11: (0x1FE9DF, 1, "MainRAM"),
+    14: (0x1FE9E0, 1, "MainRAM"),
 }
 
 # Green laser sanity bitmasks
 SHARED_LASER_SANITY = {
-    1:  (0x1FF9C8, 1, "MainRAM"),
-    2:  (0x1FF9C9, 1, "MainRAM"),
-    3:  (0x1FF9CA, 1, "MainRAM"),
-    4:  (0x1FF9CB, 1, "MainRAM"),
-    5:  (0x1FF9CC, 1, "MainRAM"),
-    7:  (0x1FF9CD, 1, "MainRAM"),
-    8:  (0x1FF9CE, 1, "MainRAM"),
-    10: (0x1FF9CF, 1, "MainRAM"),
-    11: (0x1FF9D0, 1, "MainRAM"),
-    13: (0x1FF9D1, 1, "MainRAM"),
-    14: (0x1FF9D2, 1, "MainRAM"),
+    1:  (0x1FE9C8, 1, "MainRAM"),
+    2:  (0x1FE9C9, 1, "MainRAM"),
+    3:  (0x1FE9CA, 1, "MainRAM"),
+    4:  (0x1FE9CB, 1, "MainRAM"),
+    5:  (0x1FE9CC, 1, "MainRAM"),
+    7:  (0x1FE9CD, 1, "MainRAM"),
+    8:  (0x1FE9CE, 1, "MainRAM"),
+    10: (0x1FE9CF, 1, "MainRAM"),
+    11: (0x1FE9D0, 1, "MainRAM"),
+    13: (0x1FE9D1, 1, "MainRAM"),
+    14: (0x1FE9D2, 1, "MainRAM"),
 }
 
 # Death link
@@ -481,7 +554,7 @@ BOSS_DEFEAT_LOCATIONS = {
 
 # Level ID -> game level ID mapping
 LEVEL_ID_ADDR = (0x0A16A8, 1, "MainRAM")
-CUTSCENE_ACTIVE_ADDR = (0x1FF97E, 1, "MainRAM")  # Lua sets 1 while a cutscene trap plays; pause checks
+CUTSCENE_ACTIVE_ADDR = (0x1FE97E, 1, "MainRAM")  # Lua sets 1 while a cutscene trap plays; pause checks
 
 # Boss defeat screen IDs
 BOSS_DEFEAT_SCREENS = {35, 38, 41, 44}
@@ -599,8 +672,8 @@ REX_LOCATIONS = {
 # buffer held game garbage on load and fired phantom checks). 16-bit because
 # Andy's House has 9 blocks. The seed is read-only -> Lua and only affects dialog,
 # so its location above the feed buffer is fine (a stale read can't cause a send).
-SHARED_HINT_MASK = (0x1FF9C2, 2, "MainRAM")
-SHARED_HINT_SEED = (0x1FFA83, 2, "MainRAM")
+SHARED_HINT_MASK = (0x1FE9C2, 2, "MainRAM")
+SHARED_HINT_SEED = (0x1FEA83, 2, "MainRAM")
 # Per-level ORDERED hint location names. The order MUST match the Lua HINT_BLOCKS
 # table exactly (bit i-1 = entry i).
 HINT_LOCATIONS = {
@@ -672,6 +745,66 @@ COIN_LEVEL_ADDR_MAP = {
 # requirement (health was > 0 at least once this visit) so an unspawned/garbage 0
 # can never fire a phantom check.
 COIN_DESC_REG_LO           = 0x0C7400
+
+# The enemy/actor array. Every enemy health address in logic_data except four
+# sits exactly on this grid, and the respawn countdown is the u16 four bytes
+# below the health byte. The four exceptions (Alleys and Gullies Zurg Boats,
+# one Andy's Neighborhood Propeller Zurg Robot) are health bytes at +50 / +98
+# INSIDE a record, so their addr-4 is unrelated memory and is never written.
+ENEMY_SLOT_BASE   = 0x0C2F1A
+ENEMY_SLOT_STRIDE = 152
+ENEMY_CD_OFFSET   = -4
+
+
+def _enemy_has_countdown_slot(addr: int) -> bool:
+    """True when addr is the health byte at the START of an actor record."""
+    return addr >= ENEMY_SLOT_BASE and (addr - ENEMY_SLOT_BASE) % ENEMY_SLOT_STRIDE == 0
+
+
+# ── DIAGNOSTIC A/B SWITCH: enemy despawn suppression ──
+# Killed enemies are kept dead by re-writing their 1-byte health to 0 EVERY
+# tick, for every checked enemy in the level, whether or not the game has that
+# actor spawned right now. Set this False to stop those writes entirely.
+#
+# What changes with it off: killed enemies come back to life when you re-enter
+# their zone. That is COSMETIC ONLY -- the AP check was already sent, re-killing
+# one is deduped against the server, and no location can fire twice.
+#
+# What it proves: if Tarmac Trouble stops freezing with this False, the
+# suppression write is the cause and the fix belongs here, not in the Lua.
+TS2_SUPPRESS_ENEMIES = True
+
+# ── HOW killed enemies are kept dead ──
+#   "health" -- re-assert health = 0 every tick (what shipped).
+#   "timer"  -- pin the actor's respawn countdown so it never comes back, and
+#               only force health to 0 when the game has actually respawned it.
+#
+# Why "timer" exists: a killed enemy is on a respawn cycle the whole time you
+# are in the level. Zeroing health does not stop that cycle -- the countdown
+# keeps running, the game respawns the enemy when it expires, and the client
+# kills it again. Every checked enemy, every interval (1800 frames = 30s in
+# Tarmac Trouble), for as long as you are in the level. Each forced kill runs
+# the engine's death path at a moment nothing chose. Pinning the countdown
+# means the respawn never happens, so neither does the forced kill.
+#
+# Applied to kind == "enemy" only. 16 toy-plane entries also sit on the actor
+# grid and would qualify, but the countdown was only ever verified on enemies,
+# so planes keep the plain health write until timer mode is proven.
+TS2_SUPPRESS_MODE = "timer"
+
+# game_watcher TICKS -- NOT frames -- in a level before "timer" mode may write a
+# countdown. watcher_timeout is 0.5s, so this is ticks*0.5 seconds; the old value
+# of 120 was written as if it were the Lua object scanner's 120 FRAMES (2s) but
+# actually meant 60 SECONDS, which is longer than two full Tarmac respawn cycles
+# (1800 frames = 30s) -- timer mode would not have been exercised until the
+# damage it prevents had already happened twice.
+#
+# _check_locations already requires 15 stable ticks on the level id before
+# _process_coins runs at all, so the real delay is (15 + this) * 0.5s ~= 12.5s.
+# The load window is long past by then, and the per-enemy "seen ALIVE this visit"
+# gate below is the actual proof that a record is built. Until BOTH are satisfied
+# the client does precisely what it always did: health = 0.
+TS2_SUPPRESS_TIMER_SETTLE = 10
 COIN_DESC_ARM_TICKS        = 6    # ticks in-level before 1-byte detection arms
 COIN_LOAD_SETTLE_TICKS     = 60   # A 4-byte coin that reads the collected sentinel
                                   # (0x80000000) continuously for this many ticks
@@ -791,12 +924,28 @@ class ToyStory2Client(BizHawkClient):
         self._coin_level_cur: int = -1       # level id the coin state is tracking
         self._coin_ticks_in_level: int = 0   # ticks since we entered it
         self._coin_seen_alive: set = set()   # 1-byte coin addrs seen with health>0
+        self._coin_dead_streak: dict = {}
+        # Timer-mode suppression state, per visit (see _suppress_enemies_by_timer).
+        self._enemy_cd_max: dict = {}        # addr -> largest countdown seen alive
+        self._enemy_cd_seen_alive: set = set()
         self._coin_dead_streak: dict = {}    # 4-byte addr -> consecutive collected-sentinel ticks (at-start fallback)
         # ── coin persistence (bundled modes) — see on_package "Connected" ──
         self._coins_collected: dict = {}     # li -> set(coin idx)
         self._coins_loaded: bool = True      # gate (set False on connect if bundled)
         self._coins_dirty: bool = False      # a datastorage Set is pending
         self._coins_key: Optional[str] = None
+        # ── Lua health beacon (see _check_lua_health) ──
+        self._env_checked: bool = False
+        self._env_fail_streak: int = 0
+        self._env_ver_reported: bool = False
+        self._health_last: Optional[int] = None
+        self._health_stalls: int = 0
+        self._health_warned: bool = False
+        # Beacon magic present => the loaded ts2.lua is this release. While it is
+        # absent the heartbeat nag is meaningless (that ts2.lua never beats), so
+        # it is replaced by the version message on a slow repeat.
+        self._beacon_ok: bool = True
+        self._beacon_nag: int = 0
 
     def _location_map(self, ctx: "BizHawkClientContext") -> dict:
         """Build (and cache) a location name -> id map. We derive it from our own
@@ -866,6 +1015,9 @@ class ToyStory2Client(BizHawkClient):
         if cmd == "Connected":
             self.slot_data = args.get("slot_data", {})
             self.restored_from_server = False
+            self._env_checked = False
+            self._env_fail_streak = 0
+            self._env_ver_reported = False
             self.last_item_index = 0
             self._gameplay_started = False
             # Request a one-time connection-generation bump (consumed in
@@ -885,6 +1037,8 @@ class ToyStory2Client(BizHawkClient):
             self._coin_ticks_in_level = 0
             self._coin_seen_alive = set()
             self._coin_dead_streak = {}
+            self._enemy_cd_max = {}
+            self._enemy_cd_seen_alive = set()
             # ── Coin persistence (bundled modes: checks_bundle_size != 1) ──
             # Per-coin collected set, keyed by coin-level index li (0-9), held
             # SERVER-SIDE in AP datastorage so it survives level exits, BizHawk
@@ -1000,6 +1154,14 @@ class ToyStory2Client(BizHawkClient):
             # Write settings to shared memory
             await self._write_settings(ctx)
 
+            # Report a dead/erroring Lua script. Cheap (2 bytes) and it is the
+            # only way the player finds out, since BizHawk hides the error.
+            await self._check_lua_health(ctx)
+
+            # One-shot: connector version / AP version / disc revision.
+            if not self._env_checked:
+                await self._check_environment(ctx)
+
             # One-time scout of this seed's real locations so the "sent" feed can
             # show the item that was at a location. Done here (not in on_package)
             # because the valid location set arrives after the Connected packet.
@@ -1047,6 +1209,184 @@ class ToyStory2Client(BizHawkClient):
         except Exception as e:
             logger.error(f"[TS2] game_watcher error: {e}")
 
+    # ── ENVIRONMENT CHECKS ────────────────────────────────────
+
+    async def _check_environment(self, ctx: "BizHawkClientContext") -> None:
+        """Loudly refuse to let a mismatched setup look like a game bug.
+
+        Three things go wrong repeatedly and all three present as "the randomizer
+        is broken" rather than as what they are:
+          * ts2.lua and the .apworld are from different releases
+          * Archipelago is older than this world supports
+          * the disc is the wrong revision (the REV 1 pressing is the usual one)
+
+        Everything here is reported with logger.error so it renders red in the
+        client, and each problem is stated with the fix in the same sentence.
+        """
+        problems = []
+
+        # 1. connector version ------------------------------------------------
+        try:
+            v = (await read(ctx.bizhawk_ctx, [LUA_BEACON_ADDR]))[0]
+        except Exception:
+            return                                  # try again next tick
+        if len(v) < LUA_BEACON_VER + 3 or bytes(v[:4]) != LUA_BEACON_MAGIC:
+            # No magic. This is NOT "version 0.0.0" -- an older ts2.lua does not
+            # write here at all, so what we just read is the game's own memory.
+            # That is the whole reason for the magic: the previous check compared
+            # three raw bytes, and game data is neither zero nor a real version,
+            # so a genuinely mismatched setup produced no usable warning.
+            problems.append(
+                "ts2.lua is not from this release - it does not publish a version. "
+                "Load the ts2.lua that shipped with this .apworld (v%d.%d.%d); the "
+                "one currently in BizHawk will not send checks correctly."
+                % EXPECTED_LUA_VERSION)
+        else:
+            lua_ver = (v[LUA_BEACON_VER], v[LUA_BEACON_VER + 1], v[LUA_BEACON_VER + 2])
+            if lua_ver != EXPECTED_LUA_VERSION:
+                problems.append(
+                    "Connector version mismatch: ts2.lua is v%d.%d.%d but this .apworld "
+                    "is v%d.%d.%d. Use the ts2.lua from this release."
+                    % (lua_ver + EXPECTED_LUA_VERSION))
+
+        # 2. Archipelago version ----------------------------------------------
+        try:
+            import Utils
+            ap_ver = tuple(Utils.version_tuple)[:3]
+            if ap_ver < MIN_AP_VERSION:
+                problems.append(
+                    "Archipelago %d.%d.%d is older than the %d.%d.%d this world needs. "
+                    "Update Archipelago." % (ap_ver + MIN_AP_VERSION))
+        except Exception:
+            pass                                    # never block on a version probe
+
+        # Report the connector/AP problems NOW. They are already certain, and the
+        # disc probe below can bail out for several ticks (or forever, if a read
+        # keeps failing) -- and every one of those paths used to `return` with
+        # `problems` still in hand, throwing away the mismatch warning entirely.
+        # Guarded so a retrying disc probe cannot reprint them each tick.
+        if problems and not self._env_ver_reported:
+            self._env_ver_reported = True
+            for p in problems:
+                logger.error("[TS2] " + p)
+
+        # 3. disc revision -----------------------------------------------------
+        disc_problems = []
+        try:
+            sig_bad = []
+            for addr, expected in DISC_SIGNATURE:
+                got = (await read(ctx.bizhawk_ctx, [(addr, 4, "MainRAM")]))[0]
+                if int.from_bytes(got, "little") != expected:
+                    sig_bad.append(addr)
+            serial = (await read(ctx.bizhawk_ctx, [DISC_SERIAL_ADDR]))[0]
+        except Exception:
+            return
+
+        # A serial that does not even look like one means we read too early;
+        # treat that as inconclusive rather than raising a false alarm.
+        serial_known = serial[:4] in (b"SLUS", b"SLES", b"SCES", b"SCUS", b"SLPS", b"SLPM")
+        if serial_known and not serial.startswith(DISC_SERIAL_EXPECTED):
+            disc_problems.append(
+                "Wrong disc: this is %s, but Toy Story 2 AP requires the NTSC-U "
+                "release SLUS-00893." % serial.split(b"\x00")[0].decode("ascii", "replace"))
+        elif sig_bad:
+            # Right serial (or unknown) but the code is not where we expect it.
+            # The REV 1 pressing carries the same serial and shifts the code, so
+            # this is the check that actually catches it.
+            self._env_fail_streak += 1
+            if self._env_fail_streak < 3:
+                return                              # still loading; re-check later
+            disc_problems.append(
+                "Wrong disc revision: the game code is not where this world expects "
+                "it (%s). Toy Story 2 AP requires the ORIGINAL NTSC-U SLUS-00893 - "
+                "the REV 1 pressing will not work. Playing on this disc will corrupt "
+                "the game." % ", ".join("0x%06X" % a for a in sig_bad))
+
+        self._env_checked = True
+        self._env_fail_streak = 0
+        # Version problems were already printed above; print whatever the disc
+        # probe added, then one closing line if anything at all was wrong.
+        for p in disc_problems:
+            logger.error("[TS2] " + p)
+        if problems or disc_problems:
+            logger.error("[TS2] Fix the above before playing - checks may not send "
+                         "correctly and the game may misbehave.")
+
+    # ── LUA HEALTH ────────────────────────────────────────────
+
+    async def _check_lua_health(self, ctx: "BizHawkClientContext") -> None:
+        """Tell the player when Part 1 of ts2.lua has stopped tracking.
+
+        BizHawk catches anything thrown inside a Lua event callback
+        (NamedLuaFunction.Call -> LuaSandbox.Sandbox), logs it to the Lua Console,
+        and keeps the script running. So a bug in ts2.lua does not present as a
+        crash: the game plays on, this client stays connected, every read keeps
+        working, and checks simply stop being sent. Players (reasonably) report
+        that as "my game broke" with nothing to go on.
+
+        ts2.lua bumps a counter every frame. This cannot false-positive on a
+        paused or stalled emulator: the connector only services our socket from
+        event.onframeend, so if a read round-trip succeeded at all then a frame
+        advanced -- and if a frame advanced, the onframestart beat should have
+        moved. A frozen counter alongside working reads can only mean the TS2
+        handler itself is not running.
+        """
+        try:
+            data = (await read(ctx.bizhawk_ctx, [LUA_BEACON_ADDR]))[0]
+        except Exception:
+            return
+        if len(data) < LUA_BEACON_ERR + 1:
+            return
+
+        # No magic => the ts2.lua in BizHawk is not this release, so there is no
+        # heartbeat to stall and these bytes are the game's own memory. Nagging
+        # about a missing heartbeat here is worse than useless: it repeats every
+        # few seconds (game data changes, the stall counter resets, it fires
+        # again) and buries the one message that says what is actually wrong.
+        # Restate THAT instead, slowly.
+        if bytes(data[:4]) != LUA_BEACON_MAGIC:
+            self._beacon_ok = False
+            self._health_last = None
+            self._health_stalls = 0
+            if self._beacon_nag == 0:
+                logger.error(
+                    "[TS2] The ts2.lua loaded in BizHawk is not from this release "
+                    "(it publishes no version). Load the ts2.lua that came with this "
+                    ".apworld (v%d.%d.%d) - checks may not send correctly until you do."
+                    % EXPECTED_LUA_VERSION)
+            # game_watcher ticks about twice a second; ~5 minutes between repeats.
+            self._beacon_nag = (self._beacon_nag + 1) % 600
+            return
+        self._beacon_ok = True
+        self._beacon_nag = 0
+        beat, err = data[LUA_BEACON_BEAT], data[LUA_BEACON_ERR]
+
+        if err == 1 and not self._health_warned:
+            self._health_warned = True
+            logger.error(
+                "[TS2] ts2.lua hit an error and has STOPPED tracking - checks are no "
+                "longer being sent. Open Tools > Lua Console in BizHawk, copy the "
+                "error text, and reload ts2.lua. Please report it with that text."
+            )
+            return
+
+        # Compare for CHANGE, not increase: the counter wraps at 256, and loading
+        # a savestate rewinds it (it lives in emulated RAM).
+        if beat == self._health_last:
+            self._health_stalls += 1
+            # game_watcher ticks about twice a second, so 10 is roughly 5s.
+            if self._health_stalls == 10 and not self._health_warned:
+                self._health_warned = True
+                logger.error(
+                    "[TS2] ts2.lua has stopped running - no heartbeat for ~5s while the "
+                    "emulator is still responding. If the game is still playing, reload "
+                    "ts2.lua in BizHawk's Lua Console; checks are not being sent."
+                )
+        else:
+            self._health_stalls = 0
+            self._health_warned = False
+        self._health_last = beat
+
     # ── WRITE SETTINGS ────────────────────────────────────────
 
     async def _write_settings(self, ctx: "BizHawkClientContext") -> None:
@@ -1078,9 +1418,13 @@ class ToyStory2Client(BizHawkClient):
             (1 if sd.get("hint_block_sanity", 0)    else 0) << 6
         )
 
-        # Build QOL byte: bit0=autosave, bit1=disc-fill, bit2=fallAnim, bit3=skipCutscenes, bit4=autocoins, bit5=startFullHealth, bit6=neverGameOver
+        # Build QOL byte: bit0=RETIRED (was autosave), bit1=disc-fill, bit2=fallAnim, bit3=skipCutscenes, bit4=autocoins, bit5=startFullHealth, bit6=neverGameOver
         qol_byte = (
-            (1 if sd.get("auto_save", 1)                         else 0) << 0 |
+            # bit0 was Auto Save. The option is gone and the feature is off for
+            # everyone; the Lua still reads this bit in is_auto_save(), so holding
+            # it at 0 is exactly what stops savestate.saveslot(10) from firing --
+            # including on an older seed whose slot_data still carries auto_save.
+            (0 << 0) |
             (1 if sd.get("disc_launcher_fill_pockets", 1)        else 0) << 1 |
             (1 if sd.get("disable_falling_animation", 0)         else 0) << 2 |
             (1 if sd.get("skip_cutscenes", 1)                    else 0) << 3 |
@@ -1092,12 +1436,12 @@ class ToyStory2Client(BizHawkClient):
         writes = [
             # Core settings
             (SHARED_GAME_MODE[0],        [sd.get("game_mode", 0)],               "MainRAM"),
-            # Mirror game mode to a SAFE scratch address (0x1FF97D), tagged with a
+            # Mirror game mode to a SAFE scratch address (0x1FE97D), tagged with a
             # magic high nibble (0xA0=open, 0xA1=linear) so the Lua only latches a
             # value the client actually wrote — random RAM garbage almost never
             # equals 0xA0/0xA1, whereas a bare 0/1/2 could match game corruption
             # and wrongly latch the mode (which broke linear after the 1st level).
-            (0x1FF97D,                   [0xA0 + sd.get("game_mode", 0)],        "MainRAM"),
+            (0x1FE97D,                   [0xA0 + sd.get("game_mode", 0)],        "MainRAM"),
             (SHARED_BUNDLE_SIZE[0],      [sd.get("coinsanity_checks_bundle_size", 5)],  "MainRAM"),
             (SHARED_RECV_BUNDLE_SIZE[0], [sd.get("coinsanity_received_bundle_size", 5)], "MainRAM"),
             (SHARED_TOKEN_POOL[0],       [sd.get("pizza_planet_token_pool", 50)], "MainRAM"),
@@ -1109,15 +1453,15 @@ class ToyStory2Client(BizHawkClient):
             (SHARED_GATE_ZURG[0],        [sd.get("evil_emperor_zurg_token_gate", 40)], "MainRAM"),
             (SHARED_GATE_PROSPECTOR[0],  [sd.get("linear_final_showdown_token_gate", 50)], "MainRAM"),
             # Sanity + movesanity flags
-            (0x1FF9D3, [settings_byte],  "MainRAM"),
+            (0x1FE9D3, [settings_byte],  "MainRAM"),
             # Music
-            (0x1FF9D4, [sd.get("music_randomizer_mode", 0)],    "MainRAM"),
-            (0x1FF9D5, [sd.get("oops_all_bangers_song", 19)],   "MainRAM"),
-            (0x1FF9D6, [1 if sd.get("skip_song", 1) else 0],    "MainRAM"),
+            (0x1FE9D4, [sd.get("music_randomizer_mode", 0)],    "MainRAM"),
+            (0x1FE9D5, [sd.get("oops_all_bangers_song", 19)],   "MainRAM"),
+            (0x1FE9D6, [1 if sd.get("skip_song", 1) else 0],    "MainRAM"),
             # QOL
-            (0x1FF9D7, [qol_byte],       "MainRAM"),
+            (0x1FE9D7, [qol_byte],       "MainRAM"),
             # Death link
-            (0x1FF9D8, [1 if sd.get("death_link", 0) else 0],   "MainRAM"),
+            (0x1FE9D8, [1 if sd.get("death_link", 0) else 0],   "MainRAM"),
             # Sentinel
             (VALIDATE_ADDR[0],           [0xAB],                 "MainRAM"),
             # Connection generation (stable; bumped once per connect in on_package)
@@ -1461,7 +1805,7 @@ class ToyStory2Client(BizHawkClient):
         # ── REX ───────────────────────────────────────────────
         # Write server-confirmed rex bits to the SEED addresses (always, even 0).
         # The Lua merges these into its own mask and writes the real rex bytes
-        # authoritatively, so game RAM garbage at 0x1FF9C4/C5 can't fire phantom
+        # authoritatively, so game RAM garbage at 0x1FE9C4/C5 can't fire phantom
         # checks while previously-confirmed talks still persist.
         rex_low = 0
         rex_high = 0
@@ -1821,6 +2165,20 @@ class ToyStory2Client(BizHawkClient):
         if level_id != self._last_seen_level:
             self._last_seen_level = level_id
             self._level_stable_ticks = 0
+            # Per-visit coin/enemy state dies with the visit. _process_coins also
+            # clears it when it sees the level change -- but it only runs AFTER the
+            # 15-tick stability guard below, so a level -> map -> level round trip
+            # quicker than that (or a BizHawk reset / savestate back into the same
+            # level) never changed _coin_level_cur at all. The previous visit's
+            # "seen alive" set and tick count then survived into the new load
+            # window with BOTH timer-mode gates already satisfied -- which is
+            # exactly the window those gates exist to cover. Clear it here, where
+            # the level change is detected unconditionally.
+            self._coin_ticks_in_level = 0
+            self._coin_seen_alive = set()
+            self._coin_dead_streak = {}
+            self._enemy_cd_max = {}
+            self._enemy_cd_seen_alive = set()
             return
         self._level_stable_ticks += 1
         if self._level_stable_ticks < 15:
@@ -1889,7 +2247,7 @@ class ToyStory2Client(BizHawkClient):
 
         # ── REX SANITY ────────────────────────────────────────
         # Only scan rex when actually IN a rex level. During the map-load hitch
-        # the game corrupts the rex bytes (0x1FF9C4/C5) and the client could read
+        # the game corrupts the rex bytes (0x1FE9C4/C5) and the client could read
         # that garbage between the game's write and the Lua's clean re-write,
         # firing phantom rex checks (this bug recurred on map loading). Rex levels
         # are the toy/coin levels: 1,2,4,5,7,8,10,11,13,14.
@@ -2168,6 +2526,95 @@ class ToyStory2Client(BizHawkClient):
 
     # ── DEATH LINK ────────────────────────────────────────────
 
+    async def _suppress_enemies_by_timer(self, ctx, enemies):
+        """Keep a killed enemy dead by holding its respawn countdown open instead
+        of re-killing it every tick.
+
+        Four bytes below an enemy's health byte is a u16 countdown. It is loaded
+        when the enemy dies and decremented once per frame; when it reaches zero
+        the game brings the enemy back. Measured against a frozen dump to the
+        frame: 35 enemies killed on one frame all read 1800 - elapsed exactly, and
+        three killed 139 frames later all read 1800 - elapsed exactly.
+
+        Rewriting a positive value into that countdown every tick means it never
+        reaches zero, so the respawn never happens and the enemy never has to be
+        force-killed again. Health is then written once per level entry, when the
+        game legitimately spawns everything alive, instead of on a 30-second loop
+        for as long as the player is in the level.
+
+        The value to hold is LEARNED, not assumed: a live enemy carries the full
+        countdown, so entering a level teaches us it before anything is killed.
+        Nothing here hardcodes 1800.
+
+        Enemies with no countdown fall back to the old every-tick health write:
+          * health bytes that are not at the start of an actor record (the Zurg
+            Boats and one Propeller Zurg Robot), where addr-4 is unrelated memory
+          * things that never show a countdown at all -- Al's Toy Barn's Drawer
+            Locks read 0 while alive and healthy, so they do not respawn on a
+            timer and there is nothing to hold open
+        """
+        timed = [c for c in enemies if _enemy_has_countdown_slot(c["addr"])]
+        plain = [c for c in enemies if not _enemy_has_countdown_slot(c["addr"])]
+
+        # health is at addr, countdown at addr-4: one 5-byte read covers both.
+        vals = None
+        if timed:
+            try:
+                vals = await read(ctx.bizhawk_ctx,
+                                  [(c["addr"] + ENEMY_CD_OFFSET, 5, "MainRAM") for c in timed])
+            except Exception:
+                vals = None
+
+        out = []
+        for c in plain:
+            out.append((c["addr"], [0], "MainRAM"))
+
+        if vals is None or len(vals) != len(timed):
+            # Could not read this tick -- do exactly what the old path did rather
+            # than leave a checked enemy walking around.
+            for c in timed:
+                out.append((c["addr"], [0], "MainRAM"))
+            return out
+
+        for c, raw in zip(timed, vals):
+            addr = c["addr"]
+            cd   = raw[0] | (raw[1] << 8)
+            hp   = raw[4]
+            # Seeing it ALIVE is the proof that this record is real and fully
+            # built. Until then addr-4 might be anything -- a half-initialised
+            # record during a load, or another level's leftovers -- and writing
+            # a countdown into it is exactly the kind of blind poke that caused
+            # the trouble this whole investigation is about.
+            if hp != 0:
+                self._enemy_cd_seen_alive.add(addr)
+                best = max(self._enemy_cd_max.get(addr, 0), cd)
+                self._enemy_cd_max[addr] = best
+            else:
+                best = self._enemy_cd_max.get(addr, 0)
+
+            settled = self._coin_ticks_in_level >= TS2_SUPPRESS_TIMER_SETTLE
+            if addr not in self._enemy_cd_seen_alive or not settled:
+                # Not proven yet -- behave exactly like the old code.
+                out.append((addr, [0], "MainRAM"))
+                continue
+
+            # 0 means this one has no countdown at all (Al's Toy Barn's Drawer
+            # Locks read 0 while alive and healthy). Anything absurd means we are
+            # not reading what we think we are. Either way: old behaviour.
+            if best <= 0 or best > 3600:
+                out.append((addr, [0], "MainRAM"))
+                continue
+
+            # Hold the countdown open. Any positive value rewritten every tick
+            # prevents expiry; the largest we have seen is the natural one.
+            if cd != best:
+                out.append((addr + ENEMY_CD_OFFSET,
+                            [best & 0xFF, (best >> 8) & 0xFF], "MainRAM"))
+            # Health is touched ONLY when the game has actually brought it back.
+            if hp != 0:
+                out.append((addr, [0], "MainRAM"))
+        return out
+
     async def _process_coins(self, ctx: "BizHawkClientContext", level_id: int) -> None:
         """Per-coin detection + suppression (despawn) for ALL coinsanity bundle
         sizes. Detection and suppression are identical across modes; only the
@@ -2198,6 +2645,8 @@ class ToyStory2Client(BizHawkClient):
             self._coin_ticks_in_level = 0
             self._coin_seen_alive = set()
             self._coin_dead_streak = {}
+            self._enemy_cd_max = {}
+            self._enemy_cd_seen_alive = set()
 
         if level_id not in _levelmeta:
             return  # not in a coin level
@@ -2276,6 +2725,7 @@ class ToyStory2Client(BizHawkClient):
 
         # ── SUPPRESSION (despawn) — re-assert collected value EVERY tick ──
         writes = []
+        enemies = []
         for c in coins:
             if c["idx"] not in collected_idx:
                 continue
@@ -2289,7 +2739,20 @@ class ToyStory2Client(BizHawkClient):
                 continue
             if c["size"] == 4:                 # regular: rewrite 0x80000000 (coins
                 writes.append((c["addr"], [0x00, 0x00, 0x00, 0x80], "MainRAM"))
-            else:                              # enemy / plane: rewrite 0
+            else:                              # enemy / plane -- handled below
+                enemies.append(c)
+
+        if enemies and TS2_SUPPRESS_MODE == "timer":
+            # Timer mode is enemies-only for now: the toy planes are on the same
+            # actor grid and would qualify, but the countdown field was only ever
+            # verified on enemies. Everything else keeps the health write.
+            writes += await self._suppress_enemies_by_timer(
+                ctx, [c for c in enemies if c["kind"] == "enemy"])
+            for c in enemies:
+                if c["kind"] != "enemy":
+                    writes.append((c["addr"], [0], "MainRAM"))
+        elif enemies and TS2_SUPPRESS_ENEMIES:
+            for c in enemies:
                 writes.append((c["addr"], [0], "MainRAM"))
 
         # ── CHECK ISSUANCE (mode-dependent) ──

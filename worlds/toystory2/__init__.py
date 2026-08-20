@@ -15,7 +15,7 @@ from .items import (
     COIN_BUNDLE_ITEMS, TRAP_ITEMS, FILLER_ITEMS, MISSING_TOY_ITEMS,
     MISSING_TOY_BUNDLE_ITEMS, TOY_BUNDLE_NAME,
 )
-from .locations import LOCATION_TABLE, ToyStory2Location, LOC_BASE
+from .locations import LOCATION_TABLE, ToyStory2Location, LOC_BASE, HAMM_LOCATIONS
 from .logic_data import COIN_DATA
 from .rules import set_rules, can_access_level
 
@@ -659,6 +659,10 @@ class ToyStory2World(World):
                     continue
                 if loc_data.option == "hint_block_sanity" and not options.hint_block_sanity.value:
                     continue
+                # Hamm's 50-coin turn-ins are Base AP locations, so they are
+                # filtered by name rather than by loc_data.option.
+                if loc_name in HAMM_LOCATIONS and not options.hamm_fifty_coin_checks.value:
+                    continue
 
                 loc = ToyStory2Location(self.player, loc_name, loc_data.code, region)
                 region.locations.append(loc)
@@ -816,17 +820,25 @@ class ToyStory2World(World):
         # and eases generation by shrinking the progression pool.
         if self._is_coinsanity():
             recv_size = options.coinsanity_received_bundle_size.value or 5
+            # Hamm's turn-in is the ONLY thing coins unlock. With those checks
+            # switched off no amount of coins gates anything, so every bundle is
+            # pure filler -- which also keeps them out of the progression pool.
+            hamm_on = bool(options.hamm_fifty_coin_checks.value)
             for level_name in COIN_LEVELS:
                 num_bundles = self._num_received_bundles(level_name)
                 total_coins = len(COIN_DATA.get(level_name, []))
                 bundle_item_name = f"Coin Bundle - {level_name}"
-                if total_coins >= 50:
+                if total_coins >= 50 and hamm_on:
                     prog_count = min(math.ceil(50 / recv_size), num_bundles)
                 else:
                     prog_count = 0
                 for i in range(num_bundles):
-                    cls = (ItemClassification.progression if i < prog_count
-                           else ItemClassification.useful)
+                    if i < prog_count:
+                        cls = ItemClassification.progression
+                    elif hamm_on:
+                        cls = ItemClassification.useful
+                    else:
+                        cls = ItemClassification.filler
                     items_to_add.append(self._make_item(bundle_item_name, cls))
 
         # ── PRE-COLLECT MOVES IF NO MOVESANITY ───────────────
@@ -1048,6 +1060,7 @@ class ToyStory2World(World):
             "coinsanity":                       options.coinsanity.value,
             "coinsanity_checks_bundle_size":    options.coinsanity_checks_bundle_size.value,
             "coinsanity_received_bundle_size":  options.coinsanity_received_bundle_size.value,
+            "hamm_fifty_coin_checks":           options.hamm_fifty_coin_checks.value,
             "missing_toy_bundle_size":          options.missing_toy_bundle_size.value,
             "lifesanity":                       options.lifesanity.value,
             "batterysanity":                    options.batterysanity.value,
@@ -1059,7 +1072,6 @@ class ToyStory2World(World):
             "disc_launcher_fill_pockets":       options.disc_launcher_fill_pockets.value,
             "on_screen_item_feed":              options.on_screen_item_feed.value,
             "disable_falling_animation":        options.disable_falling_animation.value,
-            "auto_save":                        options.auto_save.value,
             "start_every_level_with_full_health": options.start_every_level_with_full_health.value,
             "never_game_over":                  options.never_game_over.value,
             # Music
