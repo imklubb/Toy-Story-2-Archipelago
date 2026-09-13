@@ -45,7 +45,7 @@ import time
 
 # The repo root, not this folder -- see tools/taz_paths.py. Every
 # os.path.join(HERE, ...) below still means what it always did.
-from taz_paths import ROOT as HERE, TOOLS    # noqa: E402
+from taz_paths import ROOT as HERE, TOOL_DATA    # noqa: E402
 WORLD = os.path.join(HERE, "worlds", "tazwanted")
 
 
@@ -486,7 +486,7 @@ def t_torn_then_real(G):
 
 
 @case("our own despawn is not a takedown",
-      "DESPAWN_RECIPE writes the vanish directly; no state 6, bit untouched")
+      "the keeper we sent away is credited to nobody, by either path")
 def t_our_despawn(G):
     r = Rig(G)
     p = r.spawn(0)
@@ -497,6 +497,178 @@ def t_our_despawn(G):
     r.freed(p)
     r.tick(2.0)
     return r.fired, []
+
+
+@case("DESPAWN_RECIPE clears E_ALIVE",
+      "without it the keeper is asleep, not gone -- and wakes as a wall")
+def t_recipe_clears_alive(G):
+    """THE INVISIBLE WALL, as a shape test.
+
+    Case 0 of the enemy jump table wakes a dormant enemy whenever Taz is
+    within 3000 units AND sub+0x300 is set (0x001633CC), and puts it back at
+    its post. A recipe that forces the alpha to zero and leaves that bit
+    standing therefore produces an invisible, solid keeper exactly where the
+    player last saw one -- which is what 1.2.0 shipped.
+
+    Asserted against the offset rather than the name so renaming E_ALIVE
+    cannot quietly satisfy it.
+    """
+    got = [(w, o, op, v) for (w, o, op, v) in (G.DESPAWN_RECIPE or [])
+           if w == "sub" and o == 0x300]
+    return got, [("sub", 0x300, "=", 0)]
+
+
+@case("DESPAWN_RECIPE asks for the shrink, and asks BEFORE state 14",
+      "case 14 drives an effect; unasked-for, it drives nothing and stalls")
+def t_recipe_asks_for_shrink(G):
+    """THE WALL, as a shape test.
+
+    Case 14 (0x00164100) calls the effect driver at 0x001C7B00 with the four
+    words at sub+0x310, then returns every frame until the object's scale
+    reaches 0.0. The reparent and the destroy are both past that branch. Both
+    of the game's own routes into state 14 write that block first, with these
+    values -- the kill at 0x00163E50 and the distance cull at 0x00163614.
+
+    Measured, when the block was missing: six keepers in Zooney Tunes, all
+    six reading `anim 14 ... scale 1.000` three seconds after the write and
+    still 1.000 a minute later. Nothing was in progress.
+
+    The ORDER is checked too. The game asks for the effect and then enters
+    the state; asking afterwards leaves a frame in which case 14 runs with
+    the old block, and the state it drives on that frame is not ours.
+    """
+    r = [(w, o, v) for (w, o, _, v) in (G.DESPAWN_RECIPE or []) if w == "sub"]
+    want = [(0x310, G.FX_SHRINK), (0x314, G.FX_TIMER_START),
+            (0x318, 1), (0x31C, G.FX_SPAN_VALUE)]
+    got = [(o, v) for (_, o, v) in r if o in {0x310, 0x314, 0x318, 0x31C}]
+    offs = [o for (_, o, _) in r]
+    ordered = (max(offs.index(o) for o, _ in want)
+               < offs.index(G.E_ANIM))
+    return (got, ordered), (want, True)
+
+
+@case("a dormant keeper is not offered for despawn",
+      "state 14 has to be driven frame by frame, and a dormant one is not")
+def t_despawn_dormant(G):
+    """The other half of the same finding.
+
+    Nothing about the recipe removes a keeper on its own -- the game's own
+    update does it, over about a second, and only for enemies it is ticking.
+    Every route the game takes into state 14 starts from an active enemy.
+
+    Waiting costs nothing: dormant means Taz is more than 3000 units away,
+    and the keeper goes active long before he reaches its post.
+    """
+    r = Rig(G)
+    p = r.spawn(1)
+    r.keepers[p]["active"] = False
+    r.tick(1.0)
+    asleep = r.judge.despawn_targets(MINE, {(MINE, 1)},
+                                     list(r.keepers.values()))
+    r.wake(p)
+    r.tick(0.2)
+    awake = r.judge.despawn_targets(MINE, {(MINE, 1)},
+                                    list(r.keepers.values()))
+    return (asleep, awake), ([], [(p, 1)])
+
+
+@case("...and the client does not credit itself for clearing it",
+      "the recipe's own write has the exact shape path 1 fires on")
+def t_our_despawn_bit(G):
+    """The guard that had to come with the recipe change.
+
+    Path 1 credits a keeper whose E_ALIVE goes from set to clear. The recipe
+    now performs that transition itself, on keepers whose check is already
+    banked. Without the guard every despawn books a duplicate takedown AND
+    tells the player, in as many words, that the keeper is probably being
+    matched to the wrong post.
+    """
+    r = Rig(G)
+    p = r.spawn(0)
+    r.tick(1.0)
+    r.judge.note_despawn(p)      # the client's own bookkeeping, before...
+    r.deactivate(p)              # ...the recipe's write to E_ALIVE
+    r.downed(p)                  # and the animation that goes with it
+    r.tick(1.0)
+    return (r.fired, r.blind), ([], [])
+
+
+@case("...nor when it later leaves both lists",
+      "path 2 corroborates on the bit having been read clear -- ours was")
+def t_our_despawn_freed(G):
+    r = Rig(G)
+    p = r.spawn(0)
+    r.tick(1.0)
+    r.judge.note_despawn(p)
+    r.deactivate(p)
+    r.downed(p)
+    r.tick(1.0)
+    r.freed(p)
+    r.tick(2.0)
+    return (r.fired, r.blind), ([], [])
+
+
+@case("...and _fire itself refuses one, whatever route reaches it",
+      "the backstop behind the guard, tested where redundancy is invisible")
+def t_fire_backstop(G):
+    """A guard in poll can only be trusted while poll is the only way in.
+
+    _fire is called from two places today and could be called from a third
+    tomorrow, so it carries the same refusal -- and a refusal nothing
+    exercises is a refusal nobody notices removing. This calls it directly.
+    """
+    r = Rig(G)
+    p = r.spawn(0)
+    r.tick(1.0)
+    r.judge.note_despawn(p)
+    fired = []
+    r.judge.why = []
+    r.judge._fire(MINE, p, fired, "a route that does not exist yet")
+    return fired, []
+
+
+@case("the despawn guard sits AFTER the identity block",
+      "a source check, because nothing reachable today tells them apart")
+def t_despawn_guard_order(G):
+    """Order, asserted where behaviour cannot assert it.
+
+    The guard skips everything downstream of it. Put it above the block that
+    fills `post_of` and a keeper sent away before it was ever matched has no
+    identity at all -- and `_check_nothing_matched` accuses taz_catchers.json
+    over a level whose `post_of` came up empty.
+
+    No sequence the client can produce reaches that today: `_despawn` runs
+    after `poll`, and `despawn_targets` needs a home that `poll` would have
+    matched on the same tick. So this cannot be a behaviour test without
+    faking a client that does not exist, and a behaviour test that passes
+    either way is worse than none. The ordering is still deliberate, so it is
+    checked where it lives.
+    """
+    src = open(os.path.join(WORLD, "game.py"), encoding="utf-8").read()
+    start = src.index("    def poll(self, level_id, keepers,")
+    end = src.index("\n    def ", start + 10)
+    body = src[start:end]
+    return (body.index("self.post_of[ptr] = idx")
+            < body.index("if ptr in self.despawned:")), True
+
+
+@case("a keeper we did NOT send away still credits when its bit clears",
+      "the guard is keyed on the pointer, not on the transition")
+def t_guard_not_too_broad(G):
+    """The control. A guard that swallowed every cleared bit would pass both
+    cases above and break the client completely, in a way no despawn test
+    would notice."""
+    r = Rig(G)
+    p = r.spawn(1)
+    q = r.spawn(2)
+    r.tick(1.0)
+    r.judge.note_despawn(p)
+    r.deactivate(p)
+    r.hit(q)
+    r.tick(2.9)
+    r.downed(q)
+    r.tick(1.0)
+    return r.fired, [2]
 
 
 # -- what the judge deliberately refuses ------------------------------
@@ -944,15 +1116,27 @@ def net_cases(G):
     ns = {"D": sys.modules["tazworld.logic"], "G": G}
     exec("class _Stub:\n" + src[start:end], ns)
     refused = ns["_Stub"].catcher_refused
+    D = ns["D"]
 
     class S:
         pass
 
     out = []
 
-    def check(label, mode, costumes, levels, lid, want_refused):
+    def check(label, mode, costumes, levels, lid, want_refused, cmap=None):
+        """`cmap` is the client's own level -> costume-name map.
+
+        FOUR fields, not three: 1.2.0 gave the client a `level_costume` built
+        from slot data, because Random Costumes means the vanilla table is no
+        longer what a seed uses. The stub still had three, so this whole block
+        died with an AttributeError the moment it ran -- and it does not
+        appear in any of the passing lines above it, so it read as the suite
+        simply not covering the refusal any more.
+        """
         s = S()
         s.mode, s.costumes, s.levels = mode, set(costumes), set(levels)
+        s.level_costume = (dict(D.LEVEL_COSTUME_NAME) if cmap is None
+                           else dict(cmap))
         got = refused(s, lid)
         ok = bool(got) == want_refused
         out.append((label, ok, got))
@@ -983,6 +1167,22 @@ def net_cases(G):
           "open", [reindeer], [], 3, False)
     check("open, hub keeper without it -> refused",
           "open", [], [], 3, True)
+
+    # RANDOM COSTUMES. The refusal has to follow the seed's map, not the
+    # vanilla one -- otherwise every catcher in a shuffled seed is judged
+    # against a costume that level does not want.
+    shuffled = dict(D.LEVEL_COSTUME_NAME)
+    shuffled[MINE] = "Ninja"
+    check("shuffled, the level's own costume -> sent",
+          "open", [ninja], [MINE], MINE, False, cmap=shuffled)
+    check("shuffled, the VANILLA costume -> refused",
+          "open", [dressed], [MINE], MINE, True, cmap=shuffled)
+    # Completely Random can leave a level with no costume at all, and a level
+    # that asks for nothing cannot be refused for not having it.
+    nothing = dict(D.LEVEL_COSTUME_NAME)
+    nothing.pop(MINE, None)
+    check("no costume tied to the level -> sent",
+          "open", [], [MINE], MINE, False, cmap=nothing)
 
     # THE FLOOD. `catcher_blind` is what the client turns into red lines for
     # the player. It was only ever cleared in __init__ and start_catchers, so
@@ -1173,7 +1373,15 @@ def dump_cases(G):
 
 # --------------------------------------- the judge vs a RECORDED real kill
 
-CAPTURE = os.path.join(HERE, "data", "taz_catcher_capture.txt")
+# TOOLS, NOT HERE. `data/` at the repo ROOT is ARCHIPELAGO'S -- basepatch,
+# icons, client.kv -- and nothing of this project belongs in it. The
+# recordings the tools own live in `tools/data/`, which is where this file
+# actually is and where taz_states.py already looks for its own.
+#
+# The capture has been sitting in the right folder all along; only this line
+# was wrong, and because a missing capture reports "NOT RUN" rather than
+# failing quietly, it read as a file nobody had recorded yet.
+CAPTURE = os.path.join(TOOL_DATA, "taz_catcher_capture.txt")
 
 
 def capture_cases(G):
@@ -1198,8 +1406,12 @@ def capture_cases(G):
         out.append((label, bool(ok), got))
 
     if not os.path.exists(CAPTURE):
-        return [("the recorded capture is missing -- data/"
-                 "taz_catcher_capture.txt", False, None)]
+        # WITH THE PATH. "the capture is missing" sent somebody looking for a
+        # recording that was never taken; the file existed and this was
+        # reading the wrong folder. A not-found that does not say where it
+        # looked cannot tell those two apart.
+        return [("the recorded capture is missing -- looked in %s" % CAPTURE,
+                 False, None)]
     text = open(CAPTURE, encoding="utf-8").read()
 
     # The capture is evidence before it is a fixture. Assert the things it

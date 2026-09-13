@@ -68,15 +68,34 @@ def check(label, ok, detail=""):
         print(f"                 {detail}")
 
 
+_CATCHERS = {}
+
+
+def catchers(D):
+    """The catcher positions, cached. THE WORLD PASSES THESE.
+
+    This helper omitted them, and so did the room calculation in normalise it
+    was checking -- so the two agreed with each other about a seed forty-five
+    locations smaller than any seed that has ever been generated. That is the
+    house rule about checks that re-derive a value the way the code does,
+    caught in the act: both said 103 vacancies for a default Open seed with
+    both check types off, and the real number is 148.
+    """
+    if not _CATCHERS:
+        _CATCHERS.update(_imports_data(D, "taz_catchers.json"))
+    return _CATCHERS
+
+
 def seed(D, **yaml):
     """A normalised options dict, its vacancies, and its pool.
 
-    Sized the way __init__.create_items sizes it: a boss's ticket check is
-    filled in create_regions, so it is not a vacancy and an item sent to it
-    would have nowhere to go.
+    Sized the way __init__.create_items sizes it: catchers included, because
+    Locations.locations_for passes them and create_items sizes the pool to
+    what that returned; and a boss's ticket check is filled in create_regions,
+    so it is not a vacancy and an item sent to it would have nowhere to go.
     """
     o = D.normalise(dict(yaml))
-    locs = D.all_locations(**D.location_args(o))
+    locs = D.all_locations(catchers=catchers(D), **D.location_args(o))
     room = len(locs) - sum(1 for l in locs if l.get("type") == "ticket")
     return o, room, D.build_pool(o["mode"], o, room)
 
@@ -152,15 +171,75 @@ def main():
           == room - len(pool["progression"]) - len(pool["useful"]),
           f"{len(pool['filler'])} filler in a {room} vacancy seed")
 
-    # ---- and the impossible yaml is refused rather than half-built --------
+    # ---- can a yaml overflow at all? -------------------------------------
+    #
+    # It could not, and the guard in normalise fired anyway: it counted room
+    # without the catchers, so `open / wanted posters / no sandwich checks /
+    # no destruction checks` was refused for needing 104 items and having
+    # "103" places. That seed has 148. A player was told their yaml was
+    # impossible when it was not.
+    #
+    # So the check is now the sweep rather than one example. Every option that
+    # moves either side of the sum, both modes, every goal -- and the tightest
+    # seed in the whole space is measured, so if a later change eats the
+    # remaining slack this says by how much before the fill does.
+    tight, over = None, []
+    for mode in ("open", "linear"):
+        for goal in sorted(GOAL_NAMES):
+            for pool in (10, 70, 100):
+                for sw in D.SANDWICH_CHECK_VALUES:
+                    for de in (0, 1, 50):
+                        for su in D.SANDWICH_UNLOCK_MODES:
+                            for hp in ((1, 10, 20) if su == "part_hitlist"
+                                       else (10,)):
+                                try:
+                                    o, room, pool_ = seed(
+                                        D, game_mode=mode,
+                                        goal_conditions=goal,
+                                        poster_pool_open=pool,
+                                        poster_pool_linear=pool,
+                                        goal_posters=pool,
+                                        sandwich_checks=sw,
+                                        destruction_checks=de,
+                                        sandwich_unlock=su,
+                                        hitlist_pool=hp, hitlist_required=hp)
+                                except D.TazOptionError:
+                                    continue
+                                fixed = (len(pool_["progression"])
+                                         + len(pool_["useful"]))
+                                slack = room - fixed
+                                if slack < 0:
+                                    over.append(f"{mode}/{GOAL_NAMES[goal]}/"
+                                                f"{pool}/{sw}/{de}/{su}/{hp}: "
+                                                f"{fixed} in {room}")
+                                if tight is None or slack < tight[0]:
+                                    tight = (slack, mode, GOAL_NAMES[goal],
+                                             pool, sw, de, su, hp)
+    check("no yaml the options allow can ask for more items than places",
+          not over, "; ".join(over[:3]))
+    print(f"                 tightest seed has {tight[0]} spare location(s): "
+          f"{tight[1]}/{tight[2]}/pool {tight[3]}/sand {tight[4]}/dest "
+          f"{tight[5]}/{tight[6]}" + (f"/{tight[7]}" if tight[6] ==
+                                      "part_hitlist" else ""))
+
+    # ---- and the guard still works when it is genuinely needed ------------
+    #
+    # Unreachable is not the same as removed. The sweep above says no yaml
+    # gets there today; this says the refusal still refuses, by shrinking the
+    # world instead of inflating the yaml. Without it the whole guard could
+    # be deleted by accident and every check here would still pass.
+    real = D.all_locations
     try:
-        D.normalise({"game_mode": "open", "goal_conditions": 0,
-                     "sandwich_checks": 0, "destruction_checks": 0},
-                    strict=True)
-        refused = ""
-    except D.TazOptionError as exc:
-        refused = str(exc)
-    check("a yaml with more items than places says so at generation",
+        D.all_locations = lambda **kw: real(**kw)[:20]
+        try:
+            D.normalise({"game_mode": "open", "goal_conditions": 0},
+                        strict=True)
+            refused = ""
+        except D.TazOptionError as exc:
+            refused = str(exc)
+    finally:
+        D.all_locations = real
+    check("and the guard still refuses a seed that genuinely does not fit",
           "places to put them" in refused,
           refused or "generated silently")
 
@@ -169,11 +248,29 @@ def main():
     # Cheap and general: every distinct PROGRESSION item name has to be one
     # some rule can ask for. A name nothing reads is the same bug wearing a
     # different hat.
+    # The sandwich unlock modes are swept here too, and this is the check
+    # that earns them: a "<Level> - Sandwich Unlock" or a hitlist part that no
+    # rule reads would be ten or twenty items telling the fill they matter
+    # while gating nothing at all.
+    # Completely Random is swept here and it is the case that matters: it
+    # picks each level's costume independently, so it can leave one out of the
+    # seed entirely -- and a costume no booth gives gates nothing. That was
+    # eleven costumes in the pool of every seed regardless, and this check
+    # walked straight past it because the default pairing is bijective.
+    import random as _random
     strays = []
-    catchers = _imports_data(D, "taz_catchers.json")
+    catcher_pos = _imports_data(D, "taz_catchers.json")
     for mode in ("open", "linear"):
         for goal in sorted(GOAL_NAMES):
-            o, room, pool = seed(D, game_mode=mode, goal_conditions=goal)
+          for unlock in D.SANDWICH_UNLOCK_MODES:
+           for cmode in D.COSTUME_MODES:
+            o, room, pool = seed(D, game_mode=mode, goal_conditions=goal,
+                                 sandwich_unlock=unlock, random_costumes=cmode)
+            # Rolled and put where the World puts it, so the pool and the
+            # rules are reading one pairing rather than two.
+            cmap = D.costume_map(cmode, _random.Random(11))
+            o["costume_map"] = {str(k): v for k, v in cmap.items()}
+            pool = D.build_pool(mode, o, room)
             asked = set()
 
             class Spy(dict):
@@ -191,14 +288,16 @@ def main():
 
             spy = Spy()
             rules = dict(D.entrance_rules(mode, o))
-            rules.update(D.location_rules(mode, o, o["difficulty"], catchers))
+            rules.update(D.location_rules(mode, o, o["difficulty"],
+                                          catcher_pos, costumes=cmap))
             rules["<goal>"] = D.goal_rule(mode, o)
             for rule in rules.values():
                 rule(spy)
 
             for name in set(pool["progression"]):
                 if name not in asked:
-                    strays.append(f"{mode}/{GOAL_NAMES[goal]}: {name}")
+                    strays.append(f"{mode}/{GOAL_NAMES[goal]}/{unlock}/"
+                                  f"{cmode}: {name}")
     check("every progression item is one some rule actually asks for",
           not strays, "; ".join(sorted(set(strays))[:6]))
 

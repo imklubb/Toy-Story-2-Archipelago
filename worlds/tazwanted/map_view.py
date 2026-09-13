@@ -457,6 +457,16 @@ class MapTab:
 
         # And what the pin itself needs on top of that.
         kind = pin["type"]
+        if kind == "sandwich" or (kind == "group" and any(
+                m["type"] == "sandwich" for m in pin.get("members", []))):
+            # Sandwich Checks Unlock. Getting into the level is not enough any
+            # more -- on a locked level the sandwiches are not out of logic,
+            # they are not in the room -- so the pin is red until whatever
+            # this seed asks for has arrived. One call, and it answers for all
+            # three modes so this does not need to know which one is in play.
+            if lid and any(item not in owned
+                           for item in L.sandwich_gate(opt, lid)):
+                return False
         if kind == "bonus":
             return f"{level} Bonus Game Unlock" in owned
         if kind == "catcher" or (kind == "group" and any(

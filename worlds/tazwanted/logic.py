@@ -600,6 +600,35 @@ BONUS_UNLOCKS = [f"{name} Bonus Game Unlock" for lid, name in D.LEVELS
 WANTED_POSTER = "Wanted Poster"
 HINDENBIRD_TICKET = "Hindenbird Ticket"
 
+# --------------------------------------------------------------- sandwiches
+#
+# Sandwiches can be LOCKED now: a level's sandwich objects are made to despawn
+# until the seed says otherwise, so the checks in it are not merely out of
+# logic, they are physically not there to collect. Three modes, and only two
+# of them put anything in the pool:
+#
+#   start_unlocked   nothing at all. 1.1.1 exactly, item for item.
+#   level_unlocks    one item per level. Finding it spawns that level's
+#                    sandwiches and nothing else's.
+#   part_hitlist     a shopping list. Some of the twenty parts below are drawn
+#                    as REQUIRED, and holding all of them spawns EVERY level's
+#                    sandwiches at once. The rest of the pool are decoys that
+#                    do nothing.
+
+SANDWICH_UNLOCKS = [f"{name} - Sandwich Unlock" for _, name in D.LEVELS]
+
+# THE ORDER IS FROZEN, for the same reason TRAP_ID_ORDER is: Items.py hands
+# ids out by position, so moving a name here changes what an older spoiler log
+# means. Append, never insert, and never sort.
+SANDWICH_PARTS = (
+    "Bread", "Lettuce", "Tomatoes", "Cheese", "Mayo",
+    "Olive", "Pickles", "Lunch Meat", "Cucumbers", "Ketchup",
+    "Onions", "Bacon", "Mustard", "Jalapenos", "Peanut Butter",
+    "Jelly", "Egg", "Mushrooms", "Avocado", "Spinach",
+)
+
+SANDWICH_UNLOCK_MODES = ("start_unlocked", "part_hitlist", "level_unlocks")
+
 # Weights, as the options describe them.
 WEIGHT = {"off": 0, "low": 1, "medium": 3, "high": 6}
 
@@ -675,8 +704,19 @@ def progression_items(mode, options):
     # Linear has no level unlocks: the game handles its own progression and
     # the bosses are gated on poster counts instead.
 
-    out += COSTUMES
+    out += costumes_in_seed(options)
     out += BONUS_UNLOCKS
+
+    # Whatever unlocks the sandwiches, if anything does. These gate real
+    # locations -- every sandwich check in the levels they open -- so they are
+    # progression in the ordinary way and the generator places them like any
+    # other key. On a start_unlocked seed there is nothing here and the pool
+    # is item for item what 1.1.1 built.
+    sandwich_mode = options.get("sandwich_unlock", "start_unlocked")
+    if sandwich_mode == "level_unlocks":
+        out += SANDWICH_UNLOCKS
+    elif sandwich_mode == "part_hitlist":
+        out += hitlist_required_names(options)
 
     # Only as many posters as the goal actually needs. The rest are useful,
     # which keeps them shuffled and worth finding without making the generator
@@ -711,6 +751,33 @@ def useful_items(mode, options):
     return [WANTED_POSTER] * max(0, pool - need)
 
 
+def costumes_in_seed(options):
+    """The costumes some booth in THIS seed actually gives.
+
+    Completely Random picks each level's costume independently -- that is
+    deliberate and was confirmed -- so it can leave one out of the seed
+    altogether. A costume no booth gives gates nothing, counts toward nothing
+    and does nothing when it arrives: it is progression in name only, in this
+    world and in everybody else's, and the generator treats every one as a
+    possible key while it fills.
+
+    That is exactly the shape of a Wanted Poster in a seed whose goal does not
+    ask for posters, and it gets the same answer -- it is not in the pool.
+
+    Falls back to ALL of them when the pairing is not known, which is the safe
+    direction: off and 1-for-1 are both bijective, so every costume is used
+    and nothing is dropped; and a caller that assembled an options dict by
+    hand gets the old behaviour rather than an empty list.
+    """
+    raw = options.get("costume_map")
+    if not raw:
+        return list(COSTUMES)
+    # Old names arrive from seeds rolled before a rename, and slot data cannot
+    # be edited after the fact -- the same lookup the tracker needs.
+    used = {LEGACY_COSTUME_NAMES.get(v, v) for v in raw.values()}
+    return [c for c in COSTUMES if c in used]
+
+
 def poster_requirement(mode, options):
     """How many posters are genuinely required.
 
@@ -726,6 +793,86 @@ def poster_requirement(mode, options):
         need = (int(options.get("goal_posters", 50))
                 if options.get("posters_in_goal") else 0)
     return min(need, int(options.get("poster_pool", 70)))
+
+
+def hitlist_size(options):
+    """(how many parts exist, how many of them count) -- already agreed.
+
+    Returns (0, 0) for any mode that is not the hitlist, so every caller can
+    ask without first checking which mode this seed is.
+    """
+    if options.get("sandwich_unlock", "start_unlocked") != "part_hitlist":
+        return 0, 0
+    pool = _clamp(int(options.get("hitlist_pool", 10)), 1, len(SANDWICH_PARTS))
+    # Requiring more than exist is not a seed anybody can finish. normalise
+    # refuses it out loud during generation; this is the second line, for a
+    # client handed an options dict somebody assembled by hand.
+    need = _clamp(int(options.get("hitlist_required", 5)), 1, pool)
+    return pool, need
+
+
+def roll_hitlist(options, rng=None):
+    """(required, decoys) -- which parts this seed contains, and which count.
+
+    Two draws out of one shuffle: the first `pool` names are the parts that
+    exist at all, and the first `required` of THOSE are the ones the player
+    actually has to find. Uniform in both, and the leftovers are the decoys.
+
+    `rng` is the world's own seeded Random, exactly as costume_map takes it.
+    Rolled ONCE in generate_early and carried in slot data from then on -- the
+    tracker regenerates the world and a second roll would disagree with the
+    seed being played, which is the same trap starting_levels_granted and
+    costume_map are already out of.
+
+    With no rng at all this is the frozen order rather than a fresh draw. That
+    is not a seed, it is a placeholder for a caller that only wants to know
+    how MANY there are; anything that needs the real answer reads slot data.
+    """
+    pool_n, need_n = hitlist_size(options)
+    if not pool_n:
+        return [], []
+    names = list(SANDWICH_PARTS)
+    if rng is not None:
+        rng.shuffle(names)
+    pool = names[:pool_n]
+    order = {name: i for i, name in enumerate(SANDWICH_PARTS)}
+    return (sorted(pool[:need_n], key=order.get),
+            sorted(pool[need_n:], key=order.get))
+
+
+def hitlist_required_names(options):
+    """The parts this seed requires, from slot data if it is there."""
+    got = options.get("sandwich_hitlist")
+    if got is not None:
+        return list(got)
+    return roll_hitlist(options)[0]
+
+
+def hitlist_decoys(options):
+    """The parts this seed contains that do nothing."""
+    got = options.get("sandwich_decoys")
+    if got is not None:
+        return list(got)
+    return roll_hitlist(options)[1]
+
+
+def sandwich_gate(options, lid, required=None):
+    """What has to be held before level `lid` spawns its sandwiches.
+
+    A list of item names, ALL of which are needed. Empty means the level's
+    sandwiches are there from the start, which is every level of a
+    start_unlocked seed and every seed rolled before 1.2.0.
+    """
+    mode = options.get("sandwich_unlock", "start_unlocked")
+    if mode == "level_unlocks":
+        return [f"{D.LEVEL_NAME[lid]} - Sandwich Unlock"]
+    if mode == "part_hitlist":
+        # The same list for every level: the hitlist opens all ten at once,
+        # so there is nothing level-shaped about it. `lid` is still taken so
+        # that callers do not have to know which mode they are in.
+        return (list(required) if required is not None
+                else hitlist_required_names(options))
+    return []
 
 
 def filler_items(count, options):
@@ -753,16 +900,24 @@ def filler_items(count, options):
 
 
 def build_pool(mode, options, location_count):
-    """The full item list for a seed, sized to its locations."""
+    """The full item list for a seed, sized to its locations.
+
+    The hitlist's decoys are filler -- they do nothing when they arrive and
+    they gate nothing -- but they are filler the seed has to CONTAIN, so they
+    go in first and the weighted filler is sized around them. A decoy that
+    got rounded out of existence would leave a hitlist whose "parts you do not
+    need" list named things nobody could ever be sent.
+    """
     prog = progression_items(mode, options)
     useful = useful_items(mode, options)
-    fixed = len(prog) + len(useful)
-    filler = filler_items(location_count - fixed, options)
+    decoys = hitlist_decoys(options)
+    fixed = len(prog) + len(useful) + len(decoys)
+    filler = decoys + filler_items(location_count - fixed, options)
     return {
         "progression": prog,
         "useful": useful,
         "filler": filler,
-        "total": fixed + len(filler),
+        "total": len(prog) + len(useful) + len(filler),
     }
 
 # ==========================================================================
@@ -864,6 +1019,11 @@ DEFAULTS = {
     "gate_disco_volcano": 70,           # 4-100
 
     # Sandwiches
+    # What has to happen before a level's sandwiches are there to collect.
+    # start_unlocked is 1.1.1: they are simply present, always.
+    "sandwich_unlock": "start_unlocked",
+    "hitlist_pool": 10,                 # 1-20, part_hitlist only
+    "hitlist_required": 5,              # 1-20, and never above the pool
     "starting_sandwiches": 0,
     "sandwich_checks": 100,
 
@@ -908,6 +1068,8 @@ DEFAULTS = {
 
 RANGES = {
     "starting_levels": (0, 5),
+    "hitlist_pool": (1, 20),
+    "hitlist_required": (1, 20),
     "poster_pool_open": (10, 100),
     "goal_posters": (10, 100),
     "goal_bosses": (1, 4),
@@ -929,6 +1091,7 @@ CHOICES = {
     "goal_conditions": tuple(GOAL_COMBOS),
     "death_link_sends": tuple(DEATH_LINK_COMBOS),
     "sandwich_checks": SANDWICH_CHECK_VALUES,
+    "sandwich_unlock": SANDWICH_UNLOCK_MODES,
     "destruction_checks": DESTRUCTION_CHECK_VALUES,
     "raised_bounty": WEIGHTS, "chili_pepper": WEIGHTS,
     "burp_can": WEIGHTS, "invisibility": WEIGHTS,
@@ -943,6 +1106,36 @@ CHOICES = {
 
 def _clamp(v, lo, hi):
     return max(lo, min(hi, v))
+
+
+def _catcher_data():
+    """The catcher positions, for the room arithmetic in normalise and
+    nothing else.
+
+    Read the way Locations.py reads them -- through _imports, so it works
+    from inside a .apworld zip as well as from a plain folder. Only the COUNT
+    matters here, and the count was the bug: the check below built its
+    location list without catchers, so it believed a seed had forty-four
+    fewer places to put things than it really has. That is invisible while
+    the pool is small and false the moment anything grows it -- a default
+    Open seed with sandwich unlocks on was refused for needing 124 items and
+    having "123" places, when it has 167.
+
+    Never raises. A room calculation that cannot be made is not a reason to
+    fail generation, so an unreadable file falls back to the old, pessimistic
+    answer rather than to no answer at all.
+    """
+    try:
+        from . import _imports
+    except ImportError:
+        try:
+            import _imports              # run outside a package
+        except ImportError:
+            return {}
+    try:
+        return _imports.data("taz_catchers.json") or {}
+    except Exception:
+        return {}
 
 
 class TazOptionError(Exception):
@@ -1059,6 +1252,29 @@ def normalise(raw=None, strict=False):
             f"{dgoal}%. Lower it, or raise the Daffy-culty.")
         o["destruction_checks"] = dgoal
 
+    # A hitlist that asks for more parts than it contains cannot be finished:
+    # the missing ones are not merely hard to find, they are not in the seed.
+    if o["sandwich_unlock"] == "part_hitlist" and \
+            o["hitlist_required"] > o["hitlist_pool"]:
+        bad(f"Sandwich Part Hitlist Requirement ({o['hitlist_required']}) is "
+            f"above the Pool ({o['hitlist_pool']}). You cannot be asked for "
+            f"parts the seed does not contain -- lower the requirement, or "
+            f"raise the pool.")
+        o["hitlist_required"] = o["hitlist_pool"]
+
+    # Locking a thing that is not a check locks nothing. With Sandwich Checks
+    # off there are no sandwich locations at all, so a Sandwich Unlock would
+    # gate an empty set: the items would be progression that opens nothing,
+    # and the only thing the player would notice is that their sandwiches had
+    # stopped appearing. Refused rather than quietly ignored, because BOTH of
+    # these were asked for explicitly and they contradict each other.
+    if o["sandwich_checks"] == 0 and o["sandwich_unlock"] != "start_unlocked":
+        bad(f"Sandwich Checks Unlock is set to "
+            f"{o['sandwich_unlock'].replace('_', ' ')} while Sandwich Checks "
+            f"is 0, so there is nothing for it to unlock. Turn Sandwich "
+            f"Checks on, or set the unlock back to Start Unlocked.")
+        o["sandwich_unlock"] = "start_unlocked"
+
     # Names the other modules expect.
     o["posters_in_goal"] = bool(o["goal_posters_enabled"])
     o["bosses_in_goal"] = bool(o["goal_bosses_enabled"])
@@ -1098,9 +1314,10 @@ def normalise(raw=None, strict=False):
     # items. The poster pool is the only elastic part, so it is what gives.
     o["mode"] = mode                        # location_args wants it
     try:
-        locs = all_locations(**location_args(o))
+        locs = all_locations(catchers=_catcher_data(), **location_args(o))
         room = len(locs) - sum(1 for l in locs if l.get("type") == "ticket")
-        fixed = len(progression_items(mode, o)) + len(useful_items(mode, o))
+        fixed = (len(progression_items(mode, o)) + len(useful_items(mode, o))
+                 + len(hitlist_decoys(o)))
     except Exception:                       # never block a client on this
         fixed = room = 0
     if fixed > room:
@@ -1155,6 +1372,11 @@ def summary(o):
                      f"of {o['poster_pool']}")
     lines.append(f"  sandwiches      every {o['sandwich_checks'] or 'never'}"
                  f", starting at {o['starting_sandwiches']}")
+    if o.get("sandwich_unlock", "start_unlocked") == "level_unlocks":
+        lines.append("  sandwich unlock one item per level")
+    elif o.get("sandwich_unlock") == "part_hitlist":
+        lines.append(f"  sandwich unlock hitlist, {o['hitlist_required']} of "
+                     f"{o['hitlist_pool']} parts")
     lines.append(f"  destruction     every "
                  f"{o['destruction_checks'] or 'never'}%")
     lines.append(f"  traps           {o['trap_percent']}% of filler")
@@ -1633,12 +1855,44 @@ def location_rules(mode, options, difficulty="standard", catchers=None,
     one costs Taz whatever he is wearing, so without the costume the fight
     cannot be had at all.
 
+    Sandwiches need whatever this seed's Sandwich Checks Unlock says, which
+    is nothing at all on a start_unlocked seed. The rule is on the LOCATION
+    rather than on a region because the gate is not about getting into the
+    level -- the player walks in exactly as before, there is simply nothing
+    lying on the floor until the unlock arrives.
+
     `costumes` is this seed's {level: costume name}. It defaults to the
     vanilla pairing, so every existing caller keeps its 1.0.1 behaviour
     without being changed.
     """
     costumes = costumes or LEVEL_COSTUME_NAME
     out = {}
+
+    if options.get("sandwich_unlock", "start_unlocked") != "start_unlocked":
+        # EVERY threshold, not this seed's. The rules dict is keyed by name
+        # and only ever consulted for locations that exist, so the extra keys
+        # cost nothing -- and the statement being made is true of all of them:
+        # a sandwich check in Ice Burg needs whatever opens Ice Burg's
+        # sandwiches, whichever checks the seed happens to use.
+        #
+        # Narrowing it to the seed's own interval and head start left every
+        # threshold BELOW the head start with no rule at all, so the world
+        # called them reachable while the tracker -- whose JSON carries a
+        # section for all hundred -- called them locked. They are not
+        # locations either side can be asked about, and the two answered
+        # differently anyway, which is the kind of disagreement that turns
+        # into a real one the next time something reads it.
+        #
+        # sandwich_locations(1, 0) is the finest set, and every coarser one is
+        # a subset of it with the same names -- the same reason Locations.py
+        # builds its table that way.
+        required = hitlist_required_names(options)
+        for loc in D.sandwich_locations(1, 0):
+            items = sandwich_gate(options, loc["level"], required)
+            if items:
+                out[loc["name"]] = (
+                    lambda its: lambda s: all(_has(s, i) for i in its)
+                )(tuple(items))
     for lid, name in D.LEVELS:
         if lid not in D.NO_BONUS:
             item = f"{name} Bonus Game Unlock"

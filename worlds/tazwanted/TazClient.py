@@ -122,6 +122,23 @@ class TazCommandProcessor(ClientCommandProcessor):  # type: ignore[misc]
         logger.info(f"  posters       {lg.posters}")
         logger.info(f"  costumes      {len(lg.costumes)}")
         logger.info(f"  bonus games   {len(lg.bonus)}")
+        # Only when the seed HAS a sandwich lock. On a start_unlocked seed
+        # "sandwiches: all ten unlocked" is a line about a feature that is
+        # not in play, and every one of those makes the ones that matter
+        # harder to find.
+        _unlock = lg.opt.get("sandwich_unlock", "start_unlocked")
+        if _unlock == "level_unlocks":
+            logger.info(f"  sandwiches    {len(lg.sandwich_unlocks)} of "
+                        f"{len(D.LEVELS)} level(s) unlocked")
+        elif _unlock == "part_hitlist":
+            _left = lg.hitlist_missing()
+            logger.info("  sandwiches    "
+                        + ("every level unlocked" if not _left else
+                           f"{len(lg.hitlist) - len(_left)} of "
+                           f"{len(lg.hitlist)} parts -- still need "
+                           + ", ".join(_left[:4])
+                           + (f" and {len(_left) - 4} more"
+                              if len(_left) > 4 else "")))
         p, b, u = lg.goal_remaining()
         parts = []
         if p:
@@ -314,6 +331,10 @@ class TazContext(CommonContext):  # type: ignore[misc]
     # Where the tracker looks to know which tab to show. The client writes it,
     # the pack Gets and SetNotifies it -- the same bridge Toy Story 2 uses.
     map_tab = None
+    # [(title, ListTab)] for whichever reference tabs this seed wanted. Empty
+    # on a seed with neither shuffled costumes nor a sandwich hitlist, which
+    # is the point: a tab with nothing in it is worse than no tab.
+    info_tabs: list = []
     level_key: Optional[str] = None
     last_level_sent: Optional[str] = None
 
@@ -614,6 +635,7 @@ async def pcsx2_sync_task(ctx: TazContext):
         try:
             if gui_enabled:
                 _attach_map(ctx)
+                _attach_info_tabs(ctx)
 
             if ctx.logic is None:
                 await asyncio.sleep(1)
@@ -727,6 +749,51 @@ def _attach_map(ctx: TazContext) -> None:
     except Exception as exc:
         ctx._map_failed = True
         logger.info(f"No map tab this session: {exc!r}")
+
+
+def _attach_info_tabs(ctx: TazContext) -> None:
+    """Add the Sandwich Hitlist and Costume Locations tabs, if this seed
+    wants them.
+
+    Waits for the SEED as well as for the interface. Both tabs are decided by
+    slot data, and before the slot connects `ctx.logic` is the placeholder
+    Client built from defaults -- which wants neither, so attaching then would
+    settle the question with the wrong answer and never revisit it.
+
+    Guarded exactly like the map: a failure here costs the tabs and nothing
+    else. `_info_failed` stops a client whose Kivy will not cooperate from
+    trying again ten times a second forever.
+    """
+    if ctx.info_tabs or getattr(ctx, "_info_failed", False):
+        return
+    if ctx.slot is None or ctx.logic is None:
+        return
+    ui = getattr(ctx, "ui", None)
+    if ui is None or not hasattr(ui, "add_client_tab"):
+        ctx._info_tries = getattr(ctx, "_info_tries", 0) + 1
+        if ctx._info_tries > 300:
+            ctx._info_failed = True
+        return
+    try:
+        # HERE, not at the top of the file, for the same reason map_view is
+        # imported here: it pulls in kivy, and kvui has to win that race.
+        from . import info_tabs as IT
+        built = IT.build(ctx.logic)
+        if not built:
+            # Nothing to show. Not a failure, and not worth retrying -- what
+            # decides it is slot data, which does not change mid-session.
+            ctx._info_failed = True
+            return
+        made = []
+        for title, root, tab in built:
+            ui.add_client_tab(title, root)
+            tab.refresh(ctx.logic)
+            made.append((title, tab))
+        ctx.info_tabs = made
+        logger.info("Added: " + ", ".join(t for t, _ in made))
+    except Exception as exc:
+        ctx._info_failed = True
+        logger.info(f"No reference tabs this session: {exc!r}")
 
 
 async def _handle_ready(ctx: TazContext) -> None:
@@ -849,6 +916,15 @@ async def _handle_ready(ctx: TazContext) -> None:
             # travel with the settings.
             opt["_posters"] = lg.posters
             ctx.map_tab.refresh(names, opt)
+        except Exception:
+            pass
+
+    # The reference tabs, which only change when an item arrives. Refresh is
+    # a no-op when the text has not moved, so this is cheap enough to call on
+    # every pass and simpler than working out which tab cares about what.
+    for _title, _tab in ctx.info_tabs:
+        try:
+            _tab.refresh(lg)
         except Exception:
             pass
 

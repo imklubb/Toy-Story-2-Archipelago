@@ -16,8 +16,16 @@ Every `os.path.join(HERE, ...)` in every tool then keeps working, unchanged,
 from any depth -- including from the repo root, so this is safe whether the
 tools have been moved yet or not.
 
-    ROOT    the repo root: worlds/, ee_dump.bin, data/
-    TOOLS   this folder: the tools and the recordings they write
+    ROOT    the repo root: worlds/, ee_dump.bin
+    TOOLS   this folder: the tools, and tools/data/ -- the recordings and
+            reference files they own
+
+`data/` AT THE REPO ROOT IS ARCHIPELAGO'S -- basepatch.bsdiff4, icon.png,
+client.kv. Nothing of this project goes in it, and a tool reaching for a
+recording wants TOOL_DATA. This docstring said "ROOT ... data/" for two
+sessions and taz_catcher_test believed it, so its capture-replay reported
+"the recorded capture is missing" about a file that was sitting in the right
+folder the whole time.
 
 Import it as the tools do:
 
@@ -54,7 +62,13 @@ ROOT = _find_root(TOOLS)
 
 WORLD = os.path.join(ROOT, "worlds", "tazwanted")
 DUMP = os.path.join(ROOT, "ee_dump.bin")
+# Archipelago's own, NOT ours. Left pointing where it always pointed rather
+# than quietly repointed, because anything already reading it is reading
+# Archipelago's files on purpose.
 DATA = os.path.join(ROOT, "data")
+# Ours: recordings, captures, taz_states.md, the catcher and costume tables
+# the suites read back.
+TOOL_DATA = os.path.join(TOOLS, "data")
 
 
 def tool_file(name):

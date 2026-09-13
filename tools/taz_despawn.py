@@ -8,6 +8,8 @@ level, loaded and undefeated. So 0xE is a state keepers pass through, not an
 instruction to go.
 
     py -3.13 taz_despawn.py list                   what is loaded, right now
+    py -3.13 taz_despawn.py why                    WHERE each keeper is stuck
+    py -3.13 taz_despawn.py why --loop             ...and keep saying so
     py -3.13 taz_despawn.py watch                  RECORD a real takedown
     py -3.13 taz_despawn.py watch --idx 2          just that one
     py -3.13 taz_despawn.py try --idx 2            work down the candidates
@@ -49,8 +51,20 @@ import time
 from taz_paths import ROOT as HERE, TOOLS    # noqa: E402
 WORLD = os.path.join(HERE, "worlds", "tazwanted")
 
-OBJ_BYTES = 0x200        # the enemy object
-SUB_BYTES = 0x200        # its state sub-object
+# 0x400, NOT 0x200, AND THIS IS THE WHOLE REASON THE WALL TOOK THREE GOES.
+#
+# The recording these windows produced is what DESPAWN_RECIPE was copied from.
+# It was read as "the vanish frame, copied out whole". It was not: E_ALIVE is
+# at sub+0x300 and the window stopped at 0x200, so the one write that makes a
+# removal permanent -- `sw zero, 0x300($s1)`, the instruction immediately after
+# the kill's SetEnemyState -- was outside the recording and could not appear in
+# it however carefully it was read. Nor could E_READY (0x304), nor 0x310/0x318,
+# which the state-6 and state-14 handlers both write.
+#
+# A recording is only evidence about the bytes it covered. If a window is
+# narrowed again, say why in the same breath.
+OBJ_BYTES = 0x400        # the enemy object
+SUB_BYTES = 0x400        # its state sub-object
 
 
 def load_game():
@@ -137,6 +151,179 @@ def cmd_list(args):
     return 0
 
 
+# ----------------------------------------------------------------- why
+
+# THE REMOVAL SEQUENCE, read out of SLUS_202.36 rather than guessed at. The
+# enemy update dispatches on E_ANIM through the 16-entry table at 0x00495080
+# (0x001633B4), and case 14 is 0x00164100:
+#
+#   00164104  jal   0x001C7B00        the effect driver, reading sub+0x310
+#   00164110  lwc1  f0, 0xD0(s2)      the object's SCALE
+#   00164114  c.eq.s f0, f20          f20 is 0.0
+#   0016411C  bc1f  0x0016427C        not shrunk to nothing yet -> come back
+#   00164178  jal   RemoveChild       ...
+#   00164184  jal   AddChild          ...to the DORMANT group. Still solid.
+#   001641AC  lw    v0, 0x304(s1)     E_READY
+#   001641B0  beq   v0, zero, ...     CLEAR -> return, and it stays dormant
+#   001641B8  jal   0x0023D3A0        SET -> unlink, count--, destruct, free
+#
+# 0x0023D3A0 is the real removal: it walks the owner's list for the node,
+# unlinks it, decrements the group's count at +0x210, runs the destructor
+# chain and frees the memory at 0x002E5128. Everything before it leaves an
+# object that still exists.
+#
+# So an enemy sent away can stall in three different places, and they look
+# identical from outside: still fading, reparented-and-asleep, or gone. This
+# verb says which, because two guesses have now been spent on not knowing.
+STRAGGLE = 3.0           # seconds before a keeper counts as stuck
+SCALE = 0x0D0
+FADE = 0x1E4
+SUB_UNK_2F0 = 0x2F0
+
+
+O_RENDER = 0x1C8         # obj -> the actor's render record
+R_MODEL = 0x138          # ...and the model instance inside it
+
+
+def model_handle(mem, ptr):
+    """[obj+0x1C8]+0x138, or None if it does not read.
+
+    E_READY is set in exactly one place, 0x00164B90, and only after this
+    handle has been released:
+
+        00164B68  lw   a1, 0x138(v0)
+        00164B6C  beq  a1, zero, ...      ALREADY NULL -> skip, and E_READY
+                                          is never set at all
+        00164B74  jal  0x001CB0B0         release it
+        00164B80  bne  v0, zero, ...      not finished -> come back
+        00164B90  sw   v0, 0x304(s3)      E_READY = 1
+
+    So a keeper whose model never loaded takes the first branch and can never
+    become ready, and case 14 leaves it reparented and intact. Reading the
+    handle is how to tell that apart from a release still in progress.
+    """
+    try:
+        rec = mem.read_u32(ptr + O_RENDER)
+        if not mem.valid_ptr(rec):
+            return None
+        return mem.read_u32(rec + R_MODEL)
+    except Exception:
+        return None
+
+
+def where_is_it(G, mem, ptr):
+    """One keeper's place in the removal sequence, as (fields, verdict)."""
+    sub = mem.read_u32(ptr + G.E_SUB)
+    if not mem.valid_ptr(sub):
+        return None, "its sub-object pointer does not read"
+    f = {
+        "anim": mem.read_u32(sub + G.E_ANIM),
+        "alive": mem.read_u32(sub + G.E_ALIVE),
+        "ready": mem.read_u32(sub + G.E_READY),
+        "2f0": mem.read_u32(sub + SUB_UNK_2F0),
+        "fx": mem.read_u32(sub + G.E_FX_MODE),
+        "model": model_handle(mem, ptr),
+        "fxt": struct.unpack("<f", struct.pack(
+            "<I", mem.read_u32(sub + G.E_FX_TIMER)))[0],
+        "owner": mem.read_u32(ptr + G.L_OWNER),
+        "scale": struct.unpack("<f", struct.pack(
+            "<I", mem.read_u32(ptr + SCALE)))[0],
+        "fade": mem.read_u32(ptr + FADE),
+        "flags": mem.read_u32(ptr + 0x1F8),
+    }
+    if f["owner"] == G.ENEMY_ACTIVE:
+        group = "active"
+    elif f["owner"] == G.ENEMY_DORMANT:
+        group = "dormant"
+    else:
+        group = f"0x{f['owner']:08X}"
+    f["group"] = group
+
+    done_14 = (f["anim"] == 0 and not f["alive"] and f["scale"] == 0.0
+               and group == "dormant")
+    if f["anim"] != G.ANIM_DESPAWN and done_14:
+        # THE SHAPE CASE 14 LEAVES BEHIND, and the one this verb read as
+        # "not despawning at all" once. The tail sets the state back to 0
+        # (0x00164150), clears the shrink block (0x00164170/74) and reparents
+        # to dormant (0x00164184) -- ALL BEFORE the E_READY test. So a keeper
+        # stopped at that test looks like a keeper that never started.
+        why = ("it ran the whole of case 14 -- shrunk, cleared, reparented "
+               "-- and stopped at the E_READY test at 0x001641B0 instead of "
+               "the destroy at 0x001641B8. THIS IS THE WALL. The model "
+               "handle at [obj+0x1C8]+0x138 is "
+               + ("unreadable" if f["model"] is None
+                  else f"0x{f['model']:08X}"
+                  + (" -- ALREADY NULL, so 0x00164B6C branches away and "
+                     "E_READY can never be set" if f["model"] == 0
+                     else " -- still loaded, so the release at 0x00164B74 "
+                          "has not finished")))
+    elif f["anim"] != G.ANIM_DESPAWN:
+        why = f"not despawning at all -- it is in state {f['anim']}"
+    elif f["fx"] != G.FX_SHRINK:
+        why = (f"state 14 with NO SHRINK REQUESTED (sub+0x310 is {f['fx']}, "
+               f"not {G.FX_SHRINK}). Case 14 drives an effect it was never "
+               f"asked for, so the scale stays put and the removal past "
+               f"0x0016411C is never reached. THIS IS THE WALL")
+    elif group != "active":
+        why = (f"state 14, shrink requested, but it is in the {group} group "
+               f"-- case 14 has to run frame by frame to drive it, and a "
+               f"keeper Taz is 3000 units from is not being driven")
+    elif f["scale"] != 0.0:
+        why = (f"state 14, shrinking now (scale {f['scale']:.3f}, timer "
+               f"{f['fxt']:.2f}). Case 14 returns until the scale is 0.0")
+    elif not f["ready"]:
+        why = ("state 14, shrunk to nothing, but E_READY is clear -- so "
+               "0x001641B0 returns instead of calling the destroy at "
+               "0x0023D3A0, and it is reparented and left. The game sets "
+               "E_READY itself at 0x00164B90 once the model is released; if "
+               "this line persists, that release is what is not happening")
+    else:
+        why = "state 14, scale 0, E_READY set -- it should be gone this frame"
+    return f, why
+
+
+def line(k, i, f, why):
+    if f is None:
+        return f"      catcher {str(i):>4s}  {k['ptr']:08X}  {why}"
+    return (f"      catcher {str(i):>4s}  {k['ptr']:08X}  {f['group']:>8s}  "
+            f"anim {f['anim']:2d}  alive {f['alive']}  ready {f['ready']}  "
+            f"fx {f['fx']} {f['fxt']:5.2f}  scale {f['scale']:7.3f}  "
+            f"model {'--------' if f['model'] is None else '%08X' % f['model']}"
+            f"  flags {f['flags']:04X}\n"
+            f"                              {why}")
+
+
+def cmd_why(args):
+    """Read-only. Where every loaded keeper is in the removal sequence.
+
+    Run it once before `all` and once a few seconds after, and the pair says
+    exactly which step is not happening. Nothing is written.
+    """
+    G = load_game()
+    game, mem = hooked(G)
+    if game is None:
+        return 1
+    lid = game.level_id()
+    t0 = time.time()
+    try:
+        while True:
+            ks = keepers(G, mem)
+            print(f"    [{time.time() - t0:6.1f}] level {lid}, enemy total "
+                  f"{game._read_enemy_total()}, {len(ks)} keeper(s) in the "
+                  f"two groups")
+            for k in ks:
+                i = game._catchers.match_post(lid, k.get("pos"))
+                f, why = where_is_it(G, mem, k["ptr"])
+                print(line(k, i, f, why))
+            print()
+            if not args.loop:
+                return 0
+            time.sleep(args.step)
+    except KeyboardInterrupt:
+        print()
+    return 0
+
+
 # ---------------------------------------------------------------- watch
 
 def snap(mem, ptr, sub):
@@ -176,8 +363,15 @@ def describe(G, which, off):
             ("obj", G.E_POS + 4): "E_POS y",
             ("obj", G.E_POS + 8): "E_POS z",
             ("obj", G.E_SUB): "E_SUB",
+            ("obj", 0x170): "L_NEXT",
+            ("obj", 0x174): "L_PREV",
+            ("obj", 0x1D4): "the shadow (actors.cpp, 0x70E0 bytes)",
+            ("obj", 0x1E0): "L_OWNER",
             ("sub", G.E_ANIM): "E_ANIM",
             ("sub", G.E_DEFEATED): "E_DEFEATED",
+            # In the window only since the windows were widened to 0x400.
+            ("sub", G.E_ALIVE): "E_ALIVE",
+            ("sub", G.E_READY): "E_READY",
         })
     return NAMED.get((which, off), "")
 
@@ -318,12 +512,29 @@ def VARIANTS(G):
     slow = ("obj", FADE_RATE, "=", 0xC3000000)      # -128.0, the game's own
     fast = ("obj", FADE_RATE, "=", 0xC5800000)      # -4096.0
     zero = ("obj", FADE_WORD, "=", 0x01000000)
+    # The 1.2.0 recipe, kept by name so the wall can be reproduced on
+    # purpose. It is `both` -- everything about being SEEN and nothing about
+    # being GONE -- and it is what `all --variant noalive` should report
+    # keepers waking back up from.
     return {
         "shipped": RECIPE(G),
         "base":    core + [slow],
         "alpha0":  core + [slow, zero],
         "fast":    core + [fast],
         "both":    core + [fast, zero],
+        "noalive": core + [fast, zero],
+        # The shipped recipe plus the last gate in case 14. Tried once BEFORE
+        # the shrink request was found, when it proved nothing -- the despawn
+        # was stuck fifteen instructions earlier and never reached this test.
+        # Now that keepers do reach it, this is the one thing left to try
+        # against a keeper whose model never loaded.
+        "ready":   RECIPE(G) + [("sub", G.E_READY, "=", 1)],
+        # The shipped recipe WITHOUT the shrink request -- the 1.2.0 bug, on
+        # purpose. `why` should call this one the wall.
+        "noshrink": [w for w in RECIPE(G)
+                     if not (w[0] == "sub" and w[1] in (
+                         G.E_FX_MODE, G.E_FX_TIMER,
+                         G.E_FX_DIR, G.E_FX_SPAN))],
     }
 
 
@@ -370,6 +581,13 @@ def CANDIDATES(G):
          "not a despawn at all: force the fade's alpha to zero. A last "
          "resort, and a bad one -- an invisible keeper can still catch Taz",
          [("obj", 0x1E4, "=", 0x01000000)]),
+
+        ("alive",
+         "E_ALIVE alone. Not a despawn either -- it is what the game's own "
+         "TRIGGER script does to switch an enemy off (0x00274E44) -- but it "
+         "is what stops the dormant handler waking one back up, and it is "
+         "the write the 1.2.0 recipe was missing",
+         [("sub", G.E_ALIVE, "=", 0)]),
     ]
 
 
@@ -484,6 +702,8 @@ def cmd_all(args):
 
     done, seen, back, t0 = set(), {}, 0, time.time()
     waiting, times = {}, []
+    left, woke = set(), 0
+    stalled, asleep = set(), set()
     try:
         while True:
             here = game.level_id()
@@ -491,12 +711,44 @@ def cmd_all(args):
                 print(f"      [{time.time() - t0:6.1f}] level {lid} -> {here}, "
                       f"starting over ({len(done)} sent away)")
                 lid, done, seen, waiting = here, set(), {}, {}
+                left, asleep = set(), set()
             live = {k["ptr"] for k in keepers(G, mem)}
             for ptr in [p for p in waiting if p not in live]:
                 dt = time.time() - waiting.pop(ptr)
                 times.append(dt)
                 print(f"      [{time.time() - t0:6.1f}] "
                       f"  ... gone {dt:.2f}s after the write")
+            # A keeper that is STILL HERE seconds after the write is the whole
+            # question, and this verb used to say nothing about it at all --
+            # it printed six "sent away" lines and then went quiet, which
+            # reads exactly like success.
+            for ptr in [p for p in waiting
+                        if time.time() - waiting[p] > STRAGGLE
+                        and p not in stalled]:
+                stalled.add(ptr)
+                f, why = where_is_it(G, mem, ptr)
+                print(f"      [{time.time() - t0:6.1f}] {ptr:08X} is STILL "
+                      f"HERE {STRAGGLE:.0f}s after the write:")
+                print(line({"ptr": ptr}, "?", f, why))
+            # THE WALL DETECTOR, and the reason this loop is not just
+            # `if ptr in done: continue`.
+            #
+            # A keeper sent away without E_ALIVE cleared is not removed, it is
+            # asleep: the dormant handler wakes it the moment Taz is within
+            # 3000 units and puts it back at its post, solid and -- because
+            # the recipe zeroed its alpha -- invisible. It comes back as the
+            # SAME POINTER, because nothing was ever freed, and that is what
+            # tells it apart from an honest respawn on a fresh visit.
+            #
+            # `done` used to swallow exactly that case in silence.
+            left |= (done - live)
+            for ptr in sorted(done & live & left):
+                left.discard(ptr)
+                done.discard(ptr)
+                woke += 1
+                print(f"      [{time.time() - t0:6.1f}] {ptr:08X} WOKE UP -- "
+                      f"same pointer, so it was never removed. This is the "
+                      f"invisible wall.")
             for k in keepers(G, mem):
                 ptr = k["ptr"]
                 if ptr in done:
@@ -504,6 +756,20 @@ def cmd_all(args):
                 idx = game._catchers.match_post(lid, k.get("pos"))
                 if want is not None and idx not in want:
                     continue
+                if not k.get("active") and not args.dormant:
+                    # THE SAME RULE THE CLIENT FOLLOWS, so this verb reports
+                    # what the client would do rather than something stricter
+                    # or looser. Without it, this tool wrote to keepers
+                    # `despawn_targets` would have left alone, and then the
+                    # results were read as the client's.
+                    if ptr not in asleep:
+                        asleep.add(ptr)
+                        print(f"      [{time.time() - t0:6.1f}] catcher {idx} "
+                              f"({ptr:08X}) is DORMANT -- left alone, as the "
+                              f"client leaves it. Walk closer. (--dormant "
+                              f"writes to it anyway)")
+                    continue
+                asleep.discard(ptr)
                 sub = mem.read_u32(ptr + G.E_SUB)
                 if not mem.valid_ptr(sub):
                     continue
@@ -513,15 +779,16 @@ def cmd_all(args):
                 waiting[ptr] = time.time()
                 done.add(ptr)
                 seen[idx] = seen.get(idx, 0) + 1
-                if seen[idx] > 1:
+                if seen[idx] > 1:  # noqa: SIM108
                     back += 1
                     print(f"      [{time.time() - t0:6.1f}] catcher {idx} is "
                           f"BACK as {ptr:08X} -- sent away again "
                           f"(time {seen[idx]})")
                 else:
                     print(f"      [{time.time() - t0:6.1f}] catcher {idx} "
-                          f"({ptr:08X}) sent away. total "
-                          f"{game._read_enemy_total()}")
+                          f"({ptr:08X}) sent away from the "
+                          f"{'active' if k.get('active') else 'dormant'} "
+                          f"group. total {game._read_enemy_total()}")
             time.sleep(0.2)
     except KeyboardInterrupt:
         print()
@@ -539,6 +806,14 @@ def cmd_all(args):
     if back:
         print("    A catcher coming back as a NEW pointer means the game "
               "respawned it, not that the write failed.")
+    if woke:
+        print(f"    {woke} keeper(s) came back as the SAME pointer. That is "
+              f"the wall: they were put to sleep, not removed.")
+    else:
+        print("    No keeper came back as the same pointer.")
+    if stalled:
+        print(f"    {len(stalled)} keeper(s) never left. Read the verdicts "
+              f"above -- they say which step of the removal is not running.")
     return 0
 
 
@@ -579,9 +854,17 @@ def main():
 
     a = sub.add_parser("all")
     a.add_argument("--only", help="only these catchers, e.g. 0,2")
+    a.add_argument("--dormant", action="store_true",
+                   help="write to keepers the client would leave alone")
     a.add_argument("--variant", default="shipped",
-                   help="shipped, base, alpha0, fast, or both")
+                   help="shipped, base, alpha0, fast, both, noalive, ready, "
+                        "noshrink")
     a.set_defaults(fn=cmd_all)
+
+    y = sub.add_parser("why")
+    y.add_argument("--loop", action="store_true", help="keep printing")
+    y.add_argument("--step", type=float, default=0.5)
+    y.set_defaults(fn=cmd_why)
 
     w = sub.add_parser("watch")
     w.add_argument("--idx", type=int, help="which catcher, by post number")

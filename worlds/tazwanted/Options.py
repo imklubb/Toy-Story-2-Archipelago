@@ -250,6 +250,67 @@ class SandwichChecks(Choice):
     default = 100
 
 
+class SandwichChecksUnlock(Choice):
+    """Do the sandwiches have to be unlocked before they are there to collect?
+
+    Start Unlocked is the game as it has always been: every sandwich is lying
+    where it always was, from the first level you walk into.
+
+    Sandwich Part Hitlist gives you a shopping list. Somewhere in the
+    multiworld are the parts of a sandwich, and until you are holding every
+    one your list asks for, NO level has any sandwiches in it at all. Find the
+    last one and all ten levels fill up at once. Which parts are on your list
+    is rolled per seed -- your client's Sandwich Hitlist tab tells you exactly
+    what to look for, and what is a decoy.
+
+    Sandwich Level Unlocks scatters ten "<Level> - Sandwich Unlock" items
+    instead. Each one spawns the sandwiches in its own level and nowhere else.
+
+    Either way the sandwiches are genuinely GONE until then -- not merely out
+    of logic. If you unlock a level's sandwiches while you are standing in it,
+    leave and come back and they will be there.
+    """
+    display_name = "Sandwich Checks Unlock"
+    option_start_unlocked = 0
+    option_sandwich_part_hitlist = 1
+    option_sandwich_level_unlocks = 2
+    default = 0
+
+
+class SandwichPartHitlistPool(Range):
+    """NOTE: This does nothing unless Sandwich Checks Unlock is set to
+    Sandwich Part Hitlist.
+
+    How many of the twenty sandwich parts exist in the seed at all.
+
+    Anything above your Requirement becomes a decoy: a real item that really
+    travels the multiworld and does absolutely nothing when it arrives. A pool
+    of 20 with a requirement of 10 means ten parts matter and ten are there to
+    keep everybody else guessing.
+    """
+    display_name = "Sandwich Part Hitlist Pool"
+    range_start = 1
+    range_end = 20
+    default = 10
+
+
+class SandwichPartHitlistRequirement(Range):
+    """NOTE: This does nothing unless Sandwich Checks Unlock is set to
+    Sandwich Part Hitlist.
+
+    How many of the parts in the pool you actually have to find.
+
+    Which ones is rolled per seed. Setting this equal to the Pool means every
+    part in the seed is on your list and there are no decoys; setting it above
+    the Pool would ask you for parts the seed does not contain, so it refuses
+    to generate rather than roll a seed nobody can finish.
+    """
+    display_name = "Sandwich Part Hitlist Requirement"
+    range_start = 1
+    range_end = 20
+    default = 5
+
+
 # --- Daffy-culty ------------------------------------------------------------
 
 class Difficulty(Choice):
@@ -511,6 +572,9 @@ class TazOptions(PerGameCommonOptions):
     gate_dodge_city: GateDodgeCity
     gate_disco_volcano: GateDiscoVolcano
 
+    sandwich_unlock: SandwichChecksUnlock
+    hitlist_pool: SandwichPartHitlistPool
+    hitlist_required: SandwichPartHitlistRequirement
     starting_sandwiches: StartingSandwiches
     sandwich_checks: SandwichChecks
 
@@ -557,7 +621,10 @@ def _groups():
         WantedPostersPoolLinear, GateElephantPong, GateGladiatoons,
         GateDodgeCity, GateDiscoVolcano,
     ]),
-    OptionGroup("Sandwiches", [StartingSandwiches, SandwichChecks]),
+    OptionGroup("Sandwiches", [
+        SandwichChecksUnlock, SandwichPartHitlistPool,
+        SandwichPartHitlistRequirement, StartingSandwiches, SandwichChecks,
+    ]),
     OptionGroup("Daffy-culty", [Difficulty]),
     OptionGroup("Destruction", [DestructionChecks]),
     OptionGroup("Filler", [
@@ -583,6 +650,12 @@ _NAMED = {
     "game_mode": {0: "open", 1: "linear"},
     "random_costumes": {0: "off", 1: "one_for_one", 2: "completely_random"},
     "difficulty": {0: "standard", 1: "advanced", 2: "expert"},
+    # The yaml picks a name and every other module works in these; without
+    # this line the logic would be handed a bare 1 and fall back to the
+    # default, so a player who chose the hitlist would silently get a
+    # start_unlocked seed.
+    "sandwich_unlock": {0: "start_unlocked", 1: "part_hitlist",
+                        2: "level_unlocks"},
 
     "raised_bounty": {0: "off", 1: "low", 2: "medium", 3: "high"},
     "in_game_text": {0: "off", 1: "progressive", 2: "all"},

@@ -390,6 +390,12 @@ class TazWorld(World):
         raw = slot_data.get("costume_map") or {}
         self.costumes = ({int(k): v for k, v in raw.items()} if raw
                          else dict(TR.LEVEL_COSTUME_NAME))
+        # Which sandwich parts this seed asked for, and which are decoys.
+        # Restored rather than re-rolled for the same reason the costumes are:
+        # a second draw would name different parts and the tracker would gate
+        # every sandwich check in the seed on items the player was never sent.
+        self.hitlist = list(slot_data.get("sandwich_hitlist") or [])
+        self.decoys = list(slot_data.get("sandwich_decoys") or [])
         self._from_slot_data = True
         return slot_data
 
@@ -400,6 +406,8 @@ class TazWorld(World):
         self.pool: Dict[str, list] = {}
         self.starting_levels: List[str] = []
         self.costumes: Dict[int, str] = dict(TR.LEVEL_COSTUME_NAME)
+        self.hitlist: List[str] = []
+        self.decoys: List[str] = []
         self._from_slot_data = False
 
     # ---------------------------------------------------------------- setup
@@ -438,6 +446,27 @@ class TazWorld(World):
         # with the seed the player is actually playing.
         self.costumes = TR.costume_map(
             self.opt.get("random_costumes", "off"), self.random)
+
+        # THIS SEED'S HITLIST, on the same terms. Rolled before create_regions
+        # because location_rules asks the options dict for it, which is why it
+        # goes back INTO self.opt rather than only onto self: every later
+        # reader -- the rules, the pool, the slot data -- takes it from there
+        # and none of them can end up with a different answer.
+        #
+        # roll_hitlist does not touch the rng at all unless this seed is a
+        # hitlist seed, so a start_unlocked or level_unlocks seed draws exactly
+        # what 1.1.1 drew, in the same order.
+        self.hitlist, self.decoys = TR.roll_hitlist(self.opt, self.random)
+        self.opt["sandwich_hitlist"] = self.hitlist
+        self.opt["sandwich_decoys"] = self.decoys
+
+        # The pairing goes into the options dict for the same reason: the item
+        # pool has to know which costumes this seed's booths actually give.
+        # Completely Random can leave one out entirely, and one nobody's booth
+        # gives is an item that gates nothing. Str keys, exactly as slot data
+        # carries them, so generation and the client read one shape.
+        self.opt["costume_map"] = {str(k): v for k, v in self.costumes.items()}
+
         self.locs = locations_for(self.opt)
 
         # A yaml can ask for something impossible -- a goal above the poster
@@ -685,6 +714,11 @@ class TazWorld(World):
         # silent str/int mismatch on the way back is exactly the kind of thing
         # that makes a tracker disagree with the seed.
         d["costume_map"] = {str(k): v for k, v in self.costumes.items()}
+        # The client's Sandwich Hitlist tab and the tracker's counter both
+        # read these, and so does the client's despawn: without them it cannot
+        # tell an unlocked seed from a locked one it has not finished.
+        d["sandwich_hitlist"] = list(self.hitlist)
+        d["sandwich_decoys"] = list(self.decoys)
         return d
 
     # ------------------------------------------------------------- the patch

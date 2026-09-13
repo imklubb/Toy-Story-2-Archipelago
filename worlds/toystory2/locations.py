@@ -412,11 +412,46 @@ LOCATION_TABLE: Dict[str, TS2LocationData] = {
 # ── HELPER: locations by region ──────────────────────────────
 
 # Hamm's 50-coin turn-in checks, one per coin level. These are Base AP
-# locations (option=None) rather than Coinsanity ones, so the Hamm Fifty Coin
-# Checks toggle has to filter them by name.
+# locations (option=None) rather than Coinsanity ones, so the Hamm Checks
+# option has to filter them by name.
 HAMM_LOCATIONS: Set[str] = {
     name for name in LOCATION_TABLE if name.endswith("Hamm's 50 Coins Token")
 }
+
+
+# ============================================================
+# HAMM'S SHOP (Hamm Checks == shopsanity)
+# ============================================================
+# Ten slots per coin level, ten coin levels, so 100 IDs. They are registered in
+# the datapackage unconditionally (a seed only CREATES the ones its Hamm's Shop
+# Items setting asks for), which is why the block has to be a fixed stride the
+# client can recompute without slot_data.
+#
+# Ten IDs are RESERVED per level but only SHOP_MAX_STOCK are ever used. The
+# stride stays at ten so that raising the stock ceiling later moves no existing
+# ID - the reserved four cost nothing but a gap in the numbering.
+#
+# ID = SHOP_LOC_BASE + level_index * SHOP_SLOTS_PER_LEVEL + (slot - 1)
+# with level_index being the index into __init__.COIN_LEVELS. The base sits well
+# clear of the coin-bundle block (LOC_BASE+2000, stride 110) and the descriptive
+# coin block (LOC_BASE+5000, stride 150).
+#
+# The names are deliberately generic. They are what AP hints, spoiler logs and
+# the tracker say, so if they ever get flavour text later the IDs above are what
+# must not move.
+SHOP_LOC_BASE = LOC_BASE + 7000
+SHOP_SLOTS_PER_LEVEL = 10    # ID stride; do not change, it would move every ID
+SHOP_MAX_STOCK = 6           # the most Hamm can actually stock (a box holds six)
+
+
+def shop_location_name(level: str, slot: int) -> str:
+    """Canonical name for a shop slot. `slot` is 1-based."""
+    return f"{level} - Hamm's Shop - Slot {slot}"
+
+
+def shop_location_id(level_index: int, slot: int) -> int:
+    """Stable ID for a shop slot. `slot` is 1-based."""
+    return SHOP_LOC_BASE + level_index * SHOP_SLOTS_PER_LEVEL + (slot - 1)
 
 
 def get_locations_for_region(region: str) -> Dict[str, TS2LocationData]:

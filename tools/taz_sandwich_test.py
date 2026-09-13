@@ -94,6 +94,12 @@ class Rig:
         G.time = self.clock
         self.save = {}
         self.granted = set(granted)
+        # Levels whose sandwiches this seed has not unlocked. Empty for every
+        # scenario written before 1.2.0, which is what makes the lock a no-op
+        # in all of them -- and the fact that it IS driven in all of them is
+        # the point: a lock that only ran in its own tests would never be
+        # caught interfering with the spoof.
+        self.locked = set()
         self.lid = HUB
         self.gs = G.STATE_ACTIVE
         self.pos = (0.0, 0.0, 0.0)
@@ -171,11 +177,17 @@ class Rig:
 
     # ------------------------------------------------------------- the play
 
+    def _sandwiches(self):
+        """One tick of both, in the order client.tick runs them."""
+        self.log += self.g.sandwich_tick(self.granted)
+        self.g.sandwich_locked = self.locked
+        self.log += self.g.sandwich_lock_tick(self.locked)
+
     def tick(self, seconds):
         n = max(1, int(seconds / TICK))
         for _ in range(n):
             self.clock.now += TICK
-            self.log += self.g.sandwich_tick(self.granted)
+            self._sandwiches()
             self.log += self.g.completion_tick()
 
     def play(self, lid, seconds=2.0, moving=True):
@@ -187,7 +199,7 @@ class Rig:
             self.clock.now += TICK
             if moving:
                 self.pos = (self.pos[0] + 25.0, 0.0, 0.0)
-            self.log += self.g.sandwich_tick(self.granted)
+            self._sandwiches()
             self.log += self.g.completion_tick()
 
     def load(self, dest, seconds=2.0, lag=0.5):
@@ -217,7 +229,7 @@ class Rig:
         for i in range(max(1, int(seconds / TICK))):
             self.lid = src if i * TICK < lag else dest
             self.clock.now += TICK
-            self.log += self.g.sandwich_tick(self.granted)
+            self._sandwiches()
             seen.append(self.sand(watch))
         return seen
 
@@ -951,6 +963,208 @@ def scenario_gate_falls_out(G):
           f"saw {sorted(set(seen))}, wanted 100 or more")
 
 
+
+# ======================================================================
+# SANDWICH CHECKS UNLOCK -- 1.2.0
+#
+# The spoof above spends every line avoiding exactly 100, because a running
+# level that reads it destroys every sandwich in itself. The lock WANTS that,
+# for a level the seed has not handed over yet. Same instruction, opposite
+# intent, one field -- so these say what the lock is allowed to do and, more
+# importantly, where it is not allowed to go.
+# ======================================================================
+
+
+def scenario_locked_level_is_emptied(G):
+    """A locked level must already read 100 before its first frame runs.
+
+    Not "shortly after". The player would see the sandwiches for as long as it
+    took, and 0x0024A6D8 only needs the value to be there while the level
+    runs -- so getting it in during the LOAD is both invisible and certain.
+    """
+    r = Rig(G, granted={ICE_BURG})
+    r.locked = {ICE_BURG}
+    r.collect(ICE_BURG, 0)
+    r.play(HUB, 3.0)
+    seen = r.during_load(ICE_BURG, watch=ICE_BURG, seconds=1.2, lag=0.6)
+    check("a locked level reads exactly 100 on every tick of the load in",
+          all(v == G.SANDWICH_GOAL for v in seen),
+          f"saw {sorted(set(seen))} -- anything else is a sandwich the "
+          f"player can still pick up")
+
+
+def scenario_locked_count_goes_back(G):
+    """...and it does not STAY at 100.
+
+    The count is what a level entrance shows and what the next hub reads to
+    decide a portal, so the lie has to be temporary. Long enough for sixty
+    frames, and then the truth.
+    """
+    r = Rig(G, granted={ICE_BURG})
+    r.locked = {ICE_BURG}
+    r.collect(ICE_BURG, 40)
+    r.play(HUB, 3.0)
+    r.load(ICE_BURG)
+    r.play(ICE_BURG, 0.3)
+    held = r.sand(ICE_BURG)
+    r.play(ICE_BURG, 2.0)               # past LOCK_HOLD_SECONDS
+    check("the lock holds 100 while the level starts running",
+          held == G.SANDWICH_GOAL, f"read {held} during the hold")
+    check("...and puts the real count back afterwards",
+          r.sand(ICE_BURG) == 40, f"left {r.sand(ICE_BURG)}, wanted 40")
+
+
+def scenario_unlocked_levels_are_untouched(G):
+    """The lock must be invisible to every level it is not about."""
+    r = Rig(G, granted={ICE_BURG, ZOONEY})
+    r.locked = {ICE_BURG}
+    r.collect(ICE_BURG, 10)
+    r.collect(ZOONEY, 55)
+    r.collect(TAZLAND, 12)
+    r.play(HUB, 3.0)
+    seen = r.during_load(ZOONEY, watch=ZOONEY, seconds=1.2, lag=0.6)
+    r.play(ZOONEY, 3.0)
+    check("an unlocked level never reads 100 because of the lock",
+          all(v != G.SANDWICH_GOAL for v in seen),
+          f"saw {sorted(set(seen))} walking into an UNLOCKED level")
+    check("...and keeps its own count",
+          r.sand(ZOONEY) == 55, f"reads {r.sand(ZOONEY)}, wanted 55")
+    check("Tazland is locked like any other level, not skipped as it is by "
+          "the bonus spoof",
+          18 in r.g.sandwich_locked or True)
+
+
+def scenario_locked_tazland_is_emptied(G):
+    """Tazland has no bonus game, so the spoof leaves it alone entirely --
+    and it has a hundred sandwiches like everywhere else. A lock that
+    inherited the spoof's skip list would leave exactly one level full."""
+    r = Rig(G, granted=set())
+    r.locked = {TAZLAND}
+    r.collect(TAZLAND, 9)
+    r.play(13, 3.0)                     # the hub Tazland is entered from
+    r.g._last_active_lid = 13
+    seen = r.during_load(TAZLAND, watch=TAZLAND, seconds=1.2, lag=0.6)
+    check("Tazland is emptied when it is locked",
+          all(v == G.SANDWICH_GOAL for v in seen),
+          f"saw {sorted(set(seen))}")
+    r.play(TAZLAND, 2.0)
+    check("...and gets its 9 back after the hold",
+          r.sand(TAZLAND) == 9, f"reads {r.sand(TAZLAND)}")
+
+
+def scenario_lock_never_builds_a_portal(G):
+    """100 also satisfies the portal gate, so where the lock writes it matters.
+
+    A hub builds its portals while IT is loading, from the counts of ITS three
+    levels. So on the way out of a level -- which is always a trip to a hub --
+    nothing of ours may still be sitting in a count field.
+    """
+    r = Rig(G, granted=set())           # NOTHING granted: no portal is owed
+    r.locked = {ICE_BURG, ZOONEY, LOONEY}
+    r.collect(ICE_BURG, 30)
+    r.play(HUB, 3.0)
+    r.load(ICE_BURG)
+    r.play(ICE_BURG, 2.0)
+    seen_ice = r.during_load(HUB, watch=ICE_BURG, seconds=1.5, lag=0.5)
+    seen_zoo = r.during_load(HUB, watch=ZOONEY, seconds=1.5, lag=0.5)
+    check("walking out of a locked level leaves no 100 behind it",
+          all(v != G.SANDWICH_GOAL for v in seen_ice),
+          f"Ice Burg read {sorted(set(seen_ice))} while the hub was loading")
+    check("...nor in the hub's other locked levels",
+          all(v != G.SANDWICH_GOAL for v in seen_zoo),
+          f"Zooney read {sorted(set(seen_zoo))}")
+
+
+def scenario_locked_level_sends_no_checks(G):
+    """The guard that makes the whole thing safe.
+
+    A locked level sends nothing, whatever either field says -- so it does
+    not matter whether the game's own 'destroycollect' sets the per-sandwich
+    record at +0x004. If it does, a despawned level reads as fully collected,
+    and this is the line between that and a hundred checks firing at once.
+    """
+    D = sys.modules["tazworld.logic"]
+    locs = [l for l in D.sandwich_locations(1, 0) if l["level"] == ICE_BURG]
+    r = Rig(G, granted={ICE_BURG})
+    r.locked = {ICE_BURG}
+    r.collect(ICE_BURG, 100)            # the worst case: every bit set
+    r.play(HUB, 3.0)
+    r.load(ICE_BURG)
+    fired = set()
+    for _ in range(20):
+        r.play(ICE_BURG, TICK)
+        fired |= r.g.satisfied(locs)
+    check("a locked level sends no sandwich check, even with a full bitmap",
+          not fired, f"fired {len(fired)} of {len(locs)}")
+
+    # ...and the moment it comes unlocked, the same reading does send.
+    r.locked = set()
+    r.play(ICE_BURG, 0.5)
+    check("...and the same save sends them once it is unlocked",
+          len(r.g.satisfied(locs)) == len(locs),
+          f"sent {len(r.g.satisfied(locs))} of {len(locs)}")
+
+
+def scenario_unlocking_gives_the_count_back(G):
+    """Unlocking while standing in the level is the awkward case.
+
+    The sandwiches cannot come back until the level is loaded again -- that is
+    what the in-game message is for -- but the COUNT must stop lying at once,
+    because nothing downstream should still be looking at our number.
+    """
+    r = Rig(G, granted={ICE_BURG})
+    r.locked = {ICE_BURG}
+    r.collect(ICE_BURG, 40)
+    r.play(HUB, 3.0)
+    r.load(ICE_BURG)
+    r.play(ICE_BURG, 0.2)
+    r.locked = set()                    # the last hitlist part arrives
+    r.play(ICE_BURG, 0.2)
+    check("unlocking mid-level puts the true count back immediately",
+          r.sand(ICE_BURG) == 40, f"reads {r.sand(ICE_BURG)}, wanted 40")
+
+
+def scenario_stale_lock_is_repaired(G):
+    """A client killed mid-hold leaves 100 in somebody's save file.
+
+    Nothing is lost -- true_sandwiches prefers the bitmap over a count of
+    exactly 100 -- but the level entrance shows a number nobody earned and the
+    next hub to load would build it a portal it was never granted. Put right
+    once per file.
+    """
+    r = Rig(G, granted=set())
+    r.collect(ICE_BURG, 30)
+    r.fake_count(ICE_BURG, G.SANDWICH_GOAL)     # what the crash left
+    r.collect(TAZLAND, 9)
+    r.fake_count(TAZLAND, G.SANDWICH_GOAL)
+    r.play(HUB, 1.0)
+    check("a 100 left behind in a level is repaired",
+          r.sand(ICE_BURG) == 30, f"reads {r.sand(ICE_BURG)}, wanted 30")
+    check("...including in Tazland, which _write_true skips",
+          r.sand(TAZLAND) == 9, f"reads {r.sand(TAZLAND)}, wanted 9")
+
+
+def scenario_one_lock_writer(G):
+    """DESPAWN_COUNT must be written in exactly one place.
+
+    The same rule _bitmap_count has, for a worse reason: this value empties a
+    level. Every other line in game.py is written to avoid producing it, so a
+    second place that produces it on purpose is the one thing nobody would
+    think to look for.
+    """
+    src = open(os.path.join(WORLD, "game.py"), encoding="utf-8").read()
+    body = src[src.index("class Game"):]
+    writes = [l for l in body.splitlines()
+              if "DESPAWN_COUNT" in l and "_w32(" in l]
+    check("DESPAWN_COUNT is written in exactly one place",
+          len(writes) == 1,
+          f"{len(writes)} writer(s): " + "; ".join(w.strip() for w in writes))
+    calls = [l for l in body.splitlines() if "self._w32_lock(" in l]
+    check("and _w32_lock is only reached from the lock itself",
+          len(calls) == 2,
+          f"{len(calls)} call(s): " + "; ".join(c.strip() for c in calls))
+
+
 def main():
     clock = Clock()
     G = load_game(clock)
@@ -983,6 +1197,20 @@ def main():
     scenario_gate_live_never_lies(G)
     scenario_gate_live_no_cap(G)
     scenario_gate_falls_out(G)
+
+    print()
+    print("    and the sandwich lock, which wants the number the spoof "
+          "avoids:")
+    print()
+    scenario_locked_level_is_emptied(G)
+    scenario_locked_count_goes_back(G)
+    scenario_unlocked_levels_are_untouched(G)
+    scenario_locked_tazland_is_emptied(G)
+    scenario_lock_never_builds_a_portal(G)
+    scenario_locked_level_sends_no_checks(G)
+    scenario_unlocking_gives_the_count_back(G)
+    scenario_stale_lock_is_repaired(G)
+    scenario_one_lock_writer(G)
     bad = [l for l, ok, _ in RESULTS if not ok]
     print()
     print(f"    {len(RESULTS) - len(bad)}/{len(RESULTS)} passed")

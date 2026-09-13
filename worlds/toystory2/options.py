@@ -271,7 +271,17 @@ class CoinsanityChecksBundleSize(Choice):
 class CoinsanityReceivedBundleSize(Choice):
     """If Coinsanity is not turned on, this does nothing.
 
-    Choose the amount coins received."""
+    Choose the amount coins received.
+
+    This is the setting that decides how many Coin Bundle ITEMS exist: a level
+    worth 99 coins sends 99 of them at size 1, but only 20 at size 5. Those items
+    have to fit in your check locations alongside everything else, so a small
+    size here is the most common reason a coin-heavy yaml fails to generate.
+
+    With Hamm Checks set to Shopsanity, size 1 has a second cost: a shop slot
+    priced at 40 coins needs 40 bundles in hand, so nearly every Coin Bundle
+    becomes progression and generation slows to a crawl. 5 or higher is strongly
+    recommended with a shop."""
     display_name = "Coinsanity Received Bundle Size"
     option_1 = 1
     option_5 = 5
@@ -283,15 +293,139 @@ class CoinsanityReceivedBundleSize(Choice):
     default = 5
 
 
-class HammFiftyCoinChecks(DefaultOnToggle):
-    """Whether handing Hamm 50 coins in a level sends a check.
+class CoinTotalPerLevel(Choice):
+    """If Coinsanity is not turned on, this does nothing.
 
-    Turn this off if you would rather not farm 50 coins per level. This has no
-    effect on Coinsanity itself - coins still send checks and are still sent to
-    you exactly the same way. It only removes the ten "Hamm's 50 Coins Token"
-    checks. With them gone the coins you receive have nothing left to unlock, so
-    every Coin Bundle item becomes filler."""
-    display_name = "Hamm's 50 Coin Checks"
+    How many coins each level is worth as far as Archipelago is concerned.
+
+    Vanilla - each level is worth what it actually holds: 63 in Elevator Hop,
+    99 in Andy's Neighborhood, and everything in between. Levels are uneven,
+    which is faithful but means a small level's shop is a cheap shop.
+    (Alleys and Gullies physically holds 103, but the coin counter is two
+    digits, so it counts as 99 like everything else at the top.)
+
+    Uniform 99 - every level is worth 99, whatever it physically contains. That
+    evens out how much money each level is worth and puts every shop on the same
+    footing.
+
+    Uniform 99 ADDS items to the pool, because a level that holds 63 coins still
+    has to be sent 99 coins' worth of bundles. How many depends on your received
+    bundle size: at size 5 it is 200 Coin Bundle items instead of 168, which is
+    nothing - but at size 1 it is 990 instead of 818, and those 172 extra items
+    have to displace something. If generation complains it has nowhere to put
+    them, raise the received bundle size first; that is far and away the biggest
+    lever.
+
+    Only the coins SENT to you change. The coins lying around in the level are
+    the ones the game shipped with, so the "collect N coins" checks are still
+    counted against what is really there - which is also why this does nothing
+    without Coinsanity: with it off there is no way to hand you a coin that the
+    level does not contain."""
+    display_name = "Coin Total Per Level"
+    option_vanilla = 0
+    option_uniform_99 = 1
+    default = 0
+
+
+class HammChecks(Choice):
+    """What Hamm does with your coins.
+
+    Off - Hamm takes no coins and sends no checks. Nothing gates on coins any
+    more, so every Coin Bundle item becomes pure filler.
+
+    Vanilla - the original behaviour. Handing Hamm 50 coins in a level sends
+    that level's "Hamm's 50 Coins Token" check. Ten checks in all.
+
+    Shopsanity - Hamm opens a shop instead. Talk to him and he shows a page of
+    AP items with prices; press the listed button to claim one. Each slot is its
+    own check, so a coin level is worth up to ten checks, and coins turn from a
+    one-time toll into a ladder of thresholds.
+
+    A PRICE IS WHAT YOU MUST BE HOLDING, NOT WHAT YOU HAND OVER. Hamm counts
+    your coins and gives you the item; you keep every coin. So nothing you claim
+    can ever cost you something else, the order you claim things in never
+    matters, and once you can reach a number every slot at or under it is yours.
+
+    Shopsanity works with or without Coinsanity. With Coinsanity on it counts
+    the coins AP sends you; with it off it counts the coins you pick up in the
+    level, which are kept between visits and cannot be farmed again.
+
+    The shop uses L1, R1, L2, R2, Triangle and Circle. Each item tells you which
+    one of those claims it.
+
+    Shopsanity replaces the 50-coin token entirely - you cannot have both."""
+    display_name = "Hamm Checks"
+    option_off = 0
+    option_vanilla = 1
+    option_shopsanity = 2
+    default = 1
+
+
+class HammShopItems(Range):
+    """If Hamm Checks is not set to Shopsanity, this does nothing.
+
+    How many items Hamm stocks per coin level - so ten times this many checks
+    in total."""
+    display_name = "Hamm's Shop Items"
+    range_start = 1
+    range_end = 6
+    default = 5
+
+
+class HammShopPricePressure(Range):
+    """If Hamm Checks is not set to Shopsanity, this does nothing.
+
+    How high the DEAREST slot in a level asks you to climb, as a percentage of
+    that level's coins. At 70% the most expensive item wants about seven tenths
+    of everything the level holds and the other slots sit below that; at 100%
+    one slot asks for every coin in the level. A level's coins means its real
+    total - 63 in Elevator Hop, 99 in Andy's Neighborhood - so each shop is
+    priced to the level it sits in.
+
+    Since prices are thresholds you are never asked to hand over, this sets how
+    much of a level you have to comb rather than how much you have to give up.
+    No price is ever set above what the level can actually yield."""
+    display_name = "Hamm's Shop Price Pressure"
+    range_start = 25
+    range_end = 100
+    default = 70
+
+
+class HammShopPriceSpread(Choice):
+    """If Hamm Checks is not set to Shopsanity, this does nothing.
+
+    How the slots sit underneath the price pressure.
+
+    Escalating - an even staircase up to the ceiling, slot 1 cheapest. Hands you
+    items steadily as you comb the level and turns the last one into a goal.
+    Shuffled - thresholds rolled with the seed and dealt out at random. The
+    dearest slot is still at the ceiling, but you will not know which it is
+    until you look.
+
+    With a large Coinsanity Received Bundle Size there are only a few bundles
+    per level to climb with, so several slots open together and the spread
+    matters less."""
+    display_name = "Hamm's Shop Price Spread"
+    option_escalating = 0
+    option_shuffled = 1
+    default = 0
+
+
+class HammShopHints(DefaultOnToggle):
+    """If Hamm Checks is not set to Shopsanity, this does nothing.
+
+    Talking to Hamm for the first time in a level hints everything he is holding
+    there, so the whole multiworld can see it and not just the player standing in
+    front of him.
+
+    Turn it off and his stock stays private. The page then shows each slot's
+    CLASS instead of its name - "progressive item", "useful item", "filler item"
+    - which is still enough to judge whether a slot is worth saving for, without
+    telling you what it is.
+
+    The recipient is still shown either way, so you can see whose item a slot is
+    holding even when you cannot see what it is."""
+    display_name = "Hamm's Shop Hints"
 
 
 class Lifesanity(Toggle):
@@ -582,7 +716,12 @@ class ToyStory2Options(PerGameCommonOptions):
     coinsanity:                         Coinsanity
     coinsanity_checks_bundle_size:      CoinsanityChecksBundleSize
     coinsanity_received_bundle_size:    CoinsanityReceivedBundleSize
-    hamm_fifty_coin_checks:             HammFiftyCoinChecks
+    coin_total_per_level:               CoinTotalPerLevel
+    hamm_checks:                        HammChecks
+    hamm_shop_items:                    HammShopItems
+    hamm_shop_price_pressure:           HammShopPricePressure
+    hamm_shop_price_spread:             HammShopPriceSpread
+    hamm_shop_hints:                    HammShopHints
     lifesanity:                         Lifesanity
     batterysanity:                      Batterysanity
     green_laser_sanity:                 GreenLaserSanity
@@ -646,17 +785,24 @@ ts2_option_groups = [
     ]),
     OptionGroup("Sanity", [
         Movesanity,
-        Coinsanity,
-        CoinsanityChecksBundleSize,
-        CoinsanityReceivedBundleSize,
-        HammFiftyCoinChecks,
         Lifesanity,
         Batterysanity,
         GreenLaserSanity,
         Rexsanity,
         HintBlockSanity,
     ]),
-    OptionGroup("Traps and Filler", [
+    OptionGroup("Coinsanity", [
+        Coinsanity,
+        CoinsanityChecksBundleSize,
+        CoinsanityReceivedBundleSize,
+        CoinTotalPerLevel,
+        HammChecks,
+        HammShopItems,
+        HammShopPricePressure,
+        HammShopPriceSpread,
+        HammShopHints,
+    ]),
+    OptionGroup("Traps", [
         FillerReplacedWithTraps,
         CutsceneTrapWeight,
         NarrowVisionTrapWeight,
@@ -664,6 +810,8 @@ ts2_option_groups = [
         FreezeBuzzTrapWeight,
         InvincibleEnemiesTrapWeight,
         DizzyBuzzTrapWeight,
+    ]),
+    OptionGroup("Filler", [
         OneLifeFillerWeight,
         ExtraBatteryFillerWeight,
         InvincibleBuzzFillerWeight,

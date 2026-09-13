@@ -15,7 +15,10 @@ from .items import (
     COIN_BUNDLE_ITEMS, TRAP_ITEMS, FILLER_ITEMS, MISSING_TOY_ITEMS,
     MISSING_TOY_BUNDLE_ITEMS, TOY_BUNDLE_NAME,
 )
-from .locations import LOCATION_TABLE, ToyStory2Location, LOC_BASE, HAMM_LOCATIONS
+from .locations import (
+    LOCATION_TABLE, ToyStory2Location, LOC_BASE, HAMM_LOCATIONS,
+    SHOP_SLOTS_PER_LEVEL, SHOP_MAX_STOCK, shop_location_name, shop_location_id,
+)
 from .logic_data import COIN_DATA
 from .rules import set_rules, can_access_level
 
@@ -278,6 +281,83 @@ COIN_LEVELS = [
     "Tarmac Trouble",
 ]
 
+# ── HAMM'S SHOP PRICING ───────────────────────────────────────
+# Hamm Checks == shopsanity turns each coin level's Hamm into a shop of N slots
+# with a coin price each. Two properties have to hold, and everything below
+# exists to make them hold:
+#
+#   1. Every price is at least 1.
+#   2. sum(prices for a level) <= the coins that level GRANTS.
+#
+# (2) is a soundness requirement, not a preference. AP's reachability sweep
+# treats locations as independently collectible, so if the slots together cost
+# more than the level can ever grant, AP still believes every slot is
+# obtainable and will happily place progression behind one that nobody can
+# afford. Once the sum fits, permanent lockout is impossible in ANY purchase
+# order — the order only changes WHEN a slot becomes affordable, never whether.
+
+# The in-game coin counter is two digits. Alleys and Gullies physically holds
+# 103 coins -- the developers put them there, but the HUD cannot show a number
+# that big, so 99 is the most a player can ever be holding. Everything about the
+# coin ECONOMY is therefore capped here: what a level is worth, how many bundles
+# it sends, what a shop may cost, and what the wallet can hold.
+#
+# It does NOT cap the coin CHECKS. Those count coins actually collected in the
+# level, the client counts them from each coin's own address rather than from the
+# counter, and all 103 are really there -- so all 103 stay checkable.
+COIN_ECONOMY_CAP = 99
+
+# Items the logic stops NEEDING once skips are turned up, and which therefore
+# should stop being progression at that point.
+#
+# Andy's Neighborhood's Rocket Boots are the case: the Race Token needs them at
+# off and easy, and its hard tier is "(always)". The only other AN locations
+# that mention them -- two Pool Surface coins and the Hidden Token's insane path
+# -- all have a Double Jump route beside it. Verified by expanding every AN
+# location to DNF at each tier and asking whether EVERY term needs the boots: one
+# location at off and easy, none at hard or insane.
+#
+# It matters because a progression item that nothing gates is dead weight in the
+# fill -- it takes a progression slot, drags on progression balancing, and can
+# push a tight token pool into failing to fill.
+SKIP_DEMOTED_ITEMS = {
+    "Rocket Boots - Andy's Neighborhood": 2,   # SKIPS_HARD
+}
+
+
+def price_thresholds(ceiling: int, n: int, spread: int, rng) -> List[int]:
+    """The n prices for one shop, as THRESHOLDS between 1 and `ceiling`.
+
+    A price is what you must be HOLDING, not what you hand over -- Hamm never
+    takes the coins. That changes the arithmetic completely from the spending
+    model this replaces, which had to share a fixed budget out across the slots
+    so the whole shop stayed inside what the level could yield. Nothing is
+    consumed now, so the slots are independent: the only rule is that no price
+    may exceed what a player can physically be holding in that level, and
+    `ceiling` already is that number.
+
+    It is also why prices may repeat and need not be distinct -- two slots at
+    the same threshold simply open together.
+
+    The spread decides how the n thresholds sit under the ceiling:
+      escalating  an even staircase up to it, slot 1 cheapest
+      shuffled    random thresholds, dealt to slots in a random order
+    The ceiling itself is always used, so Price Pressure always bites.
+
+    There used to be an `equal` spread, which put every slot at the ceiling. It
+    made sense while prices were costs -- six equal bills adding up to the shop's
+    budget. As thresholds it collapses into a single number with six items behind
+    it, which is not a spread at all."""
+    if n <= 0 or ceiling <= 0:
+        return []
+    if spread == 0:                      # escalating
+        return [max(1, round(ceiling * i / n)) for i in range(1, n + 1)]
+    # shuffled: the ceiling, plus n-1 rolls under it, dealt out at random.
+    out = [ceiling] + [rng.randint(1, ceiling) for _ in range(n - 1)]
+    rng.shuffle(out)
+    return out
+
+
 ALL_LEVELS = [
     "Andy's House", "Andy's Neighborhood", "Bombs Away!",
     "Construction Yard", "Alleys and Gullies", "Slime Time",
@@ -449,6 +529,16 @@ class ToyStory2World(World):
         for _c in COIN_DATA.get(_level, []):
             location_name_to_id[_c.name] = _COIN_DESC_OFFSET + (_li * _COIN_DESC_PER_LEVEL) + _c.idx
 
+    # ── HAMM'S SHOP SLOT IDS ──────────────────────────────────
+    # All 10 slots for all 10 coin levels are registered in the datapackage
+    # regardless of the Hamm's Shop Items setting; a seed only CREATES the ones
+    # it uses. Registering the full block means the client and the tracker can
+    # recompute a slot's ID from (level index, slot number) with no slot_data,
+    # and lowering Hamm's Shop Items in a later seed does not shift any ID.
+    for _li, _level in enumerate(COIN_LEVELS):
+        for _sn in range(1, SHOP_MAX_STOCK + 1):
+            location_name_to_id[shop_location_name(_level, _sn)] = shop_location_id(_li, _sn)
+
     required_client_version: Tuple[int, int, int] = (0, 5, 0)
 
     item_name_groups = {
@@ -467,6 +557,8 @@ class ToyStory2World(World):
     def __init__(self, multiworld: MultiWorld, player: int):
         super().__init__(multiworld, player)
         self.coin_bundle_locations: List[str] = []  # populated in create_regions
+        self.shop_locations: List[str] = []         # populated in create_regions
+        self._shop_price_map: Dict[str, List[int]] = {}  # rolled in generate_early
 
     # ── STANDARD ITEM CREATION (required by AP core + Universal Tracker) ──
     def create_item(self, name: str) -> ToyStory2Item:
@@ -475,7 +567,11 @@ class ToyStory2World(World):
         internal _make_item existed, which UT can't see — hence the 'not able to
         be created' errors)."""
         data = ITEM_TABLE[name]
-        return ToyStory2Item(name, data.classification, data.code, self.player)
+        cls = data.classification
+        demote_at = SKIP_DEMOTED_ITEMS.get(name)
+        if demote_at is not None and self.options.skips.value >= demote_at:
+            cls = ItemClassification.useful
+        return ToyStory2Item(name, cls, data.code, self.player)
 
     def create_event(self, name: str) -> ToyStory2Item:
         """Create a non-networked event item (no code)."""
@@ -503,7 +599,12 @@ class ToyStory2World(World):
 
     def _num_check_bundles(self, level: str) -> int:
         """How many coin-bundle CHECK locations a level has = level coin total
-        divided by the checks bundle size."""
+        divided by the checks bundle size.
+
+        Deliberately counted against the PHYSICAL coins, not _coin_total: a
+        "collect N coins in this level" check can only ever be completed with
+        coins that are really in the level, so Uniform 99 must not invent
+        milestones nobody could reach."""
         coins = COIN_DATA.get(level, [])
         total = len(coins)
         if total == 0:
@@ -513,18 +614,146 @@ class ToyStory2World(World):
             return 1
         return math.ceil(total / size)
 
+    def _physical_coins(self, level: str) -> int:
+        """How many coins the level actually contains. Fixed by the game."""
+        return len(COIN_DATA.get(level, []))
+
+    def _coin_total(self, level: str) -> int:
+        """How many coins the level is worth to Archipelago.
+
+        Vanilla is what the level holds, capped at what the coin counter can
+        display. Uniform 99 hands every level the same purse regardless, which
+        evens out how much a level is worth and puts every shop on the same
+        footing -- levels below 99 simply get extra Coin Bundle items to make up
+        the difference.
+
+        The cap is why the two modes agree on Alleys and Gullies: it holds 103
+        coins but a player can never be holding more than 99 of them.
+
+        Uniform only applies with Coinsanity ON. With it off, coins are picked up
+        rather than sent, and there is no way to hand a player a coin the level
+        does not contain -- so the physical count is the only honest answer, and
+        pricing a shop against 99 in a 63-coin level would create slots that
+        literally cannot be bought."""
+        physical = self._physical_coins(level)
+        if physical == 0:
+            return 0
+        if self._is_coinsanity() and self.options.coin_total_per_level.value == 1:
+            return COIN_ECONOMY_CAP
+        return min(physical, COIN_ECONOMY_CAP)
+
     def _num_received_bundles(self, level: str) -> int:
-        """How many coin-bundle ITEMS a level contributes = level coin total
-        divided by the received bundle size (which is never 'all'). Splitting
-        these from the check count frees pool slots for Pizza Planet Tokens."""
-        coins = COIN_DATA.get(level, [])
-        total = len(coins)
+        """How many coin-bundle ITEMS a level contributes = the level's coin
+        TOTAL divided by the received bundle size (which is never 'all'). Uses
+        _coin_total, so Uniform 99 is what adds the extra items to the pool.
+        Splitting these from the check count frees pool slots for Pizza Planet
+        Tokens."""
+        total = self._coin_total(level)
         if total == 0:
             return 0
         size = self._received_bundle_size()
         if size <= 0:
             return 1
         return math.ceil(total / size)
+
+    # ── HAMM ──────────────────────────────────────────────────
+
+    def _hamm_mode(self) -> int:
+        """0 = off, 1 = vanilla 50-coin token, 2 = shopsanity."""
+        return self.options.hamm_checks.value
+
+    def _is_hamm_vanilla(self) -> bool:
+        return self._hamm_mode() == 1
+
+    def _is_hamm_shop(self) -> bool:
+        # Works with Coinsanity either way. With it ON, coins arrive as Coin
+        # Bundle ITEMS and a slot's gate is an AP item count. With it OFF, coins
+        # are physical pickups and a slot's gate is "are this many of the level's
+        # coins logically reachable" — the same question the vanilla 50-coin
+        # token already asks. Either way the gate is expressed in COINS (see
+        # _shop_gates) and rules.hamm_coins_rule decides how to satisfy it.
+        return self._hamm_mode() == 2
+
+    def _shop_slot_count(self) -> int:
+        return min(SHOP_MAX_STOCK, self.options.hamm_shop_items.value)
+
+    def _needs_coin_wallet(self) -> bool:
+        """Should physical coins be kept between visits and stop respawning?
+
+        Whenever Coinsanity is off -- every seed, every Hamm setting. With
+        Coinsanity ON the client already despawns collected coins and the coin
+        counter is driven by the items AP sent, so there is nothing to keep.
+        With it off the coins in the level are the only coins there are, and
+        until now they came back every time the player walked out and back in.
+
+        Shopsanity is where that becomes a correctness problem rather than a
+        quality-of-life one -- a level that can be re-farmed makes every price in
+        it free and collapses the shop's thresholds -- but the fix is worth
+        having everywhere, so it is not conditioned on the shop."""
+        return not self._is_coinsanity()
+
+    def _roll_shop_prices(self) -> Dict[str, List[int]]:
+        """Price every shop slot in every coin level.
+
+        ceiling = round(level coin total * pressure) — the most a single slot may
+        ask for. Since a price is a threshold and nothing is ever spent, the
+        ceiling is the ONLY constraint: it is what the player can be holding at
+        best, so a price at or under it is always reachable and a price above it
+        never is. The slots do not have to share it out between them."""
+        n = self._shop_slot_count()
+        pressure = self.options.hamm_shop_price_pressure.value
+        spread = self.options.hamm_shop_price_spread.value
+        prices: Dict[str, List[int]] = {}
+        for level in COIN_LEVELS:
+            total = self._coin_total(level)
+            if total == 0:
+                prices[level] = []
+                continue
+            ceiling = int(total * pressure / 100 + 0.5)
+            ceiling = max(1, min(ceiling, total))
+            prices[level] = price_thresholds(ceiling, n, spread, self.random)
+        return prices
+
+    def _shop_prices(self, level: str) -> List[int]:
+        return getattr(self, "_shop_price_map", {}).get(level, [])
+
+    def _shop_gates(self, level: str) -> List[int]:
+        """COINS needed per slot, indexed the same way as the prices.
+
+        A slot's gate is simply its own price, because Hamm takes nothing: you
+        show him the coins and keep them. Raise the number once and every slot
+        at or below it is yours, in any order, forever.
+
+        This used to be the CUMULATIVE cheapest-first cost — the k-th cheapest
+        slot gated on the sum of the k cheapest — because coins really were
+        spent and a shop had to stay inside what its level could yield. That was
+        sound only for a player who bought strictly cheapest-first, which is not
+        a rule the game enforced or the player could see. Buying a slot out of
+        that order spent coins the gate had already promised to something else,
+        and with coins finite and no way to earn more, the shop could strand its
+        own progression items. Not spending them is what removes the ordering
+        from the problem entirely.
+
+        The figure is left in COINS rather than converted to bundles here,
+        because what satisfies it depends on Coinsanity: bundles owned when it
+        is on, coins physically reachable when it is off. rules.hamm_coins_rule
+        makes that call."""
+        return list(self._shop_prices(level))
+
+    def _shop_prog_bundles(self, level: str) -> int:
+        """How many of a level's Coin Bundle items have to be progression.
+
+        The DEAREST slot, not the sum of them: the coins are never handed over,
+        so the bundles that unlock the most expensive slot are the same bundles
+        that unlocked every cheaper one. Under the old spending model this had
+        to cover the whole shop at once, which is what made a full-stock shop
+        demand so many progression bundles that a tight token pool could fail to
+        fill."""
+        prices = self._shop_prices(level)
+        if not prices:
+            return 0
+        recv = self._received_bundle_size() or 5
+        return math.ceil(max(prices) / recv)
 
     def _is_open_mode(self) -> bool:
         return self.options.game_mode.value == 0
@@ -589,7 +818,7 @@ class ToyStory2World(World):
             # upcoming coinsanity ones — is picked up automatically.
             # starting_levels is a derived list, not an option, applied below.
             for _opt, _val in _ut_sd.items():
-                if _opt == "starting_levels":
+                if _opt in ("starting_levels", "hamm_shop_prices"):
                     continue
                 _attr = getattr(options, _opt, None)
                 if _attr is not None and hasattr(_attr, "value"):
@@ -597,6 +826,22 @@ class ToyStory2World(World):
                         _attr.value = _val
                     except Exception:
                         pass
+
+        # ── HAMM'S SHOP ───────────────────────────────────────
+        # Prices are rolled ONCE here so create_regions, create_items, set_rules
+        # and fill_slot_data all see the same numbers. Universal Tracker
+        # regenerates the world with its own RNG, so on a UT pass take the real
+        # seed's prices straight out of slot_data instead of re-rolling — a
+        # re-roll would give the tracker different gates from the actual game.
+        self._shop_price_map: Dict[str, List[int]] = {}
+        if self._is_hamm_shop():
+            restored = _ut_sd.get("hamm_shop_prices") if isinstance(_ut_sd, dict) else None
+            if isinstance(restored, dict) and restored:
+                self._shop_price_map = {
+                    lvl: list(vals) for lvl, vals in restored.items() if lvl in COIN_LEVELS
+                }
+            if not self._shop_price_map:
+                self._shop_price_map = self._roll_shop_prices()
 
         # In open mode, validate starting levels vs pool size
         if self._is_open_mode():
@@ -660,8 +905,11 @@ class ToyStory2World(World):
                 if loc_data.option == "hint_block_sanity" and not options.hint_block_sanity.value:
                     continue
                 # Hamm's 50-coin turn-ins are Base AP locations, so they are
-                # filtered by name rather than by loc_data.option.
-                if loc_name in HAMM_LOCATIONS and not options.hamm_fifty_coin_checks.value:
+                # filtered by name rather than by loc_data.option. They exist
+                # only in VANILLA mode: off removes them, and shopsanity
+                # replaces them -- the shop is the same coins asked for six
+                # times over, at prices the seed chose.
+                if loc_name in HAMM_LOCATIONS and not self._is_hamm_vanilla():
                     continue
 
                 loc = ToyStory2Location(self.player, loc_name, loc_data.code, region)
@@ -686,6 +934,19 @@ class ToyStory2World(World):
                         loc = ToyStory2Location(self.player, loc_name, loc_id, region)
                         region.locations.append(loc)
                         self.coin_bundle_locations.append(loc_name)
+
+            # Hamm's Shop slots. One location per stocked slot per coin level;
+            # their access rules (bundles owned + being able to reach Hamm) are
+            # attached in rules.set_rules.
+            if self._is_hamm_shop() and level_name in COIN_LEVELS:
+                level_idx = COIN_LEVELS.index(level_name)
+                for sn in range(1, self._shop_slot_count() + 1):
+                    loc_name = shop_location_name(level_name, sn)
+                    loc = ToyStory2Location(
+                        self.player, loc_name, shop_location_id(level_idx, sn), region
+                    )
+                    region.locations.append(loc)
+                    self.shop_locations.append(loc_name)
 
         # Place goal event
         prospector = self.multiworld.get_region("Prospector Showdown", self.player)
@@ -814,28 +1075,40 @@ class ToyStory2World(World):
                     items_to_add.append(self._make_item(level_unlock))
 
         # ── COIN BUNDLES (items: count uses the received bundle size) ──
-        # Only the bundles needed for Hamm's 50-coin token are progression; the
-        # rest (coins past 50) are useful. This mirrors hamms_50_coins_rule
-        # (needs ceil(50/recv) bundles, and no Hamm if the level has < 50 coins)
-        # and eases generation by shrinking the progression pool.
+        # Only the bundles that actually GATE something are progression; the rest
+        # are useful (or filler when nothing gates on coins at all). Marking the
+        # surplus down keeps the restrictive progression fill small, which is
+        # what makes a 10-coin-level seed generate quickly.
+        #
+        # How many gate depends on what Hamm is doing:
+        #   vanilla     ceil(50 / recv)                 — his one 50-coin toll
+        #   shopsanity  ceil(sum(shop prices) / recv)   — the whole shop
+        #   off         none; no amount of coins unlocks anything
+        #
+        # The shopsanity line is the one that bites if it is got wrong. A shop
+        # slot can hold progression, and its access rule needs the bundles
+        # covering every cheaper slot too, so if only the first few bundles were
+        # progression the fill would place them late and the sweep would call the
+        # expensive slots unreachable.
         if self._is_coinsanity():
             recv_size = options.coinsanity_received_bundle_size.value or 5
-            # Hamm's turn-in is the ONLY thing coins unlock. With those checks
-            # switched off no amount of coins gates anything, so every bundle is
-            # pure filler -- which also keeps them out of the progression pool.
-            hamm_on = bool(options.hamm_fifty_coin_checks.value)
+            hamm_shop = self._is_hamm_shop()
+            hamm_vanilla = self._is_hamm_vanilla()
+            coins_gate_something = hamm_shop or hamm_vanilla
             for level_name in COIN_LEVELS:
                 num_bundles = self._num_received_bundles(level_name)
                 total_coins = len(COIN_DATA.get(level_name, []))
                 bundle_item_name = f"Coin Bundle - {level_name}"
-                if total_coins >= 50 and hamm_on:
+                if hamm_shop:
+                    prog_count = min(self._shop_prog_bundles(level_name), num_bundles)
+                elif hamm_vanilla and total_coins >= 50:
                     prog_count = min(math.ceil(50 / recv_size), num_bundles)
                 else:
                     prog_count = 0
                 for i in range(num_bundles):
                     if i < prog_count:
                         cls = ItemClassification.progression
-                    elif hamm_on:
+                    elif coins_gate_something:
                         cls = ItemClassification.useful
                     else:
                         cls = ItemClassification.filler
@@ -937,14 +1210,51 @@ class ToyStory2World(World):
         # "linear + few/no sanities + default gates" trap: too few check locations
         # to hold the tokens the gates demand.
         if required_tokens > free_slots - 1:
+            # Say WHICH setting ate the space, not just that it is gone. The
+            # usual culprit is coins: Coin Bundle items and coin check locations
+            # are produced by two different settings, and when the item side wins
+            # the surplus comes straight out of the pool everything else shares.
+            # "Enable more sanities" is useless advice to someone who already has
+            # them all on, which is exactly the player most likely to hit this.
+            hint = ""
+            if self._is_coinsanity():
+                recv = self._received_bundle_size() or 5
+                coin_items = sum(self._num_received_bundles(l) for l in COIN_LEVELS)
+                if self._checks_bundle_size() == 1:
+                    coin_locs = sum(len(COIN_DATA.get(l, [])) for l in COIN_LEVELS)
+                else:
+                    coin_locs = sum(self._num_check_bundles(l) for l in COIN_LEVELS)
+                surplus = coin_items - coin_locs
+                if surplus > 0:
+                    hint = (
+                        f" Coins are what used the space: your received bundle "
+                        f"size ({recv}) produces {coin_items} Coin Bundle items, "
+                        f"but the coins themselves only provide {coin_locs} check "
+                        f"location(s) — a surplus of {surplus} that has to go "
+                        f"somewhere else."
+                    )
+                    if options.coin_total_per_level.value == 1:
+                        vanilla = sum(
+                            math.ceil(min(len(COIN_DATA.get(l, [])), COIN_ECONOMY_CAP) / recv)
+                            for l in COIN_LEVELS)
+                        hint += (
+                            f" Coin Total Per Level is set to Uniform 99, which is "
+                            f"most of that: at Vanilla the same settings would make "
+                            f"{vanilla} Coin Bundle items instead of {coin_items}."
+                        )
+                    hint += (
+                        f" Raising the received bundle size is the biggest single "
+                        f"fix — at {recv * 5 if recv < 25 else 25} it would be "
+                        f"roughly a fifth of the items for the same coins."
+                    )
             raise OptionError(
                 f"[Toy Story 2] Player {self.player} "
                 f"('{self.multiworld.get_player_name(self.player)}'): the "
                 f"selected token gates require {required_tokens} Pizza Planet "
                 f"Tokens, but only {max(0, free_slots - 1)} check location(s) are "
-                f"available to hold them (need 1 spare for filler). Enable more "
-                f"sanities (coinsanity/lifesanity/batterysanity/etc.) to add check "
-                f"locations, lower your token gates, or both."
+                f"available to hold them (need 1 spare for filler).{hint} "
+                f"Otherwise: enable more sanities to add check locations, lower "
+                f"your token gates, or both."
             )
 
         # Place as many Pizza Planet Tokens as requested, but never more than the
@@ -1032,6 +1342,30 @@ class ToyStory2World(World):
     def get_filler_item_name(self) -> str:
         return self._get_filler_or_trap()
 
+    # ── SPOILER ───────────────────────────────────────────────
+
+    def write_spoiler(self, spoiler_handle) -> None:
+        """Put the shop's prices in the log.
+
+        They are rolled from the seed's own RNG and appear nowhere else, so
+        without this the only way to find out what a slot costs is to stand in
+        front of Hamm. That made the first real shop bug -- a slot bought out of
+        order stranding the rest -- impossible to reconstruct from the log
+        afterwards, which is reason enough to print them."""
+        if not self._is_hamm_shop():
+            return
+        name = self.multiworld.get_player_name(self.player)
+        spoiler_handle.write(f"\n\nHamm's Shop prices ('{name}'):\n")
+        spoiler_handle.write("Prices are THRESHOLDS -- the coins you must be "
+                             "holding. Hamm never takes them.\n")
+        for level in COIN_LEVELS:
+            prices = self._shop_prices(level)
+            if not prices:
+                continue
+            joined = ", ".join(f"Slot {i}: {p}" for i, p in enumerate(prices, 1))
+            spoiler_handle.write(
+                f"  {level} (of {self._coin_total(level)} coins): {joined}\n")
+
     # ── SLOT DATA ─────────────────────────────────────────────
 
     def fill_slot_data(self) -> dict:
@@ -1060,7 +1394,32 @@ class ToyStory2World(World):
             "coinsanity":                       options.coinsanity.value,
             "coinsanity_checks_bundle_size":    options.coinsanity_checks_bundle_size.value,
             "coinsanity_received_bundle_size":  options.coinsanity_received_bundle_size.value,
-            "hamm_fifty_coin_checks":           options.hamm_fifty_coin_checks.value,
+            "coin_total_per_level":             options.coin_total_per_level.value,
+            # What each level is worth in coins, after the option above. The
+            # client publishes this to the Lua, which clamps the spendable
+            # counter to it -- without that, Uniform 99 would hand Elevator Hop
+            # 99 coins and the connector would clamp them straight back to 63.
+            "coin_totals":                      {
+                lvl: self._coin_total(lvl) for lvl in COIN_LEVELS
+            },
+            "hamm_checks":                      options.hamm_checks.value,
+            "hamm_shop_items":                  options.hamm_shop_items.value,
+            "hamm_shop_price_pressure":         options.hamm_shop_price_pressure.value,
+            "hamm_shop_price_spread":           options.hamm_shop_price_spread.value,
+            "hamm_shop_hints":                  options.hamm_shop_hints.value,
+            # The rolled prices themselves, so the client can publish them to the
+            # Lua for the in-game page and Universal Tracker can restore them
+            # instead of re-rolling a different shop. {} when the shop is off.
+            "hamm_shop_prices":                 {
+                lvl: list(vals) for lvl, vals in self._shop_price_map.items()
+            },
+            # Shopsanity with Coinsanity OFF makes physical coins a currency,
+            # which they have never been before: a level that refills every time
+            # you walk back into it puts every price within reach of a lap, and
+            # the shop's thresholds stop meaning anything. The client owns that
+            # wallet (collected-coin bitmask in DataStorage, pickups and enemy
+            # drops suppressed once taken); this flag is what switches it on.
+            "coin_wallet":                      1 if self._needs_coin_wallet() else 0,
             "missing_toy_bundle_size":          options.missing_toy_bundle_size.value,
             "lifesanity":                       options.lifesanity.value,
             "batterysanity":                    options.batterysanity.value,

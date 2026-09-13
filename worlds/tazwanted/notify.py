@@ -201,6 +201,26 @@ _slow_seen = 0.0
 MSG_FLAGS = 2                                    # slot A, the tested one
 MSG_SECONDS = 4.0
 
+# HOW LONG A SUBTITLE STAYS UP IS READ FROM THE TEXT, not fixed.
+#
+# Four seconds is right for "Received Chili Pepper from Bob" and wrong for a
+# sentence: the sandwich unlock message is 94 characters and was gone before
+# it could be read. Raising the one number instead would make every short
+# line linger for the length of the longest one.
+#
+# Twelve characters a second is deliberately slower than reading prose. This
+# is a subtitle in the corner of a game somebody is playing, competing with
+# whatever else is on screen, and it is usually the first time they have seen
+# the sentence -- so it gets read-it-twice time, not read-it-once time.
+MSG_CHARS_PER_SECOND = 12.0
+MSG_MAX_SECONDS = 12.0
+
+
+def read_time(text, floor=MSG_SECONDS):
+    """How long `text` needs to be on screen. Never shorter than `floor`."""
+    return max(floor, min(MSG_MAX_SECONDS,
+                          len(text or "") / MSG_CHARS_PER_SECOND))
+
 # Measured with taz_pad.py. The four shoulder buttons land on four bits of
 # the top byte in exactly the PS2 hardware order, which is why this is the
 # pad word and not a coincidence. Active low: idle has the bits set and
@@ -739,6 +759,28 @@ class Notifier:
         self.queue.append(text)
         return True
 
+    def always(self, text):
+        """Queue something the player needs whether or not they asked for
+        announcements.
+
+        `push` is for NEWS -- an item arrived, somebody sent you a poster --
+        and Off means "stop telling me about items". This is not news, it is
+        an INSTRUCTION: the sandwiches in the level you are standing in have
+        just been unlocked and will not appear until you leave and come back.
+        A player who turned announcements off did not ask to be left guessing
+        about that, and there is nowhere else in the game the game can say it.
+
+        The same door announce_mode uses, and for the same reason. Use it
+        sparingly: every message that ignores the setting makes the setting
+        mean a little less.
+        """
+        if not text:
+            return False
+        if len(self.queue) >= self.MAX_QUEUE:
+            self.queue.pop(0)
+        self.queue.append(text)
+        return True
+
     def announce_mode(self):
         """Always shown, even when switching to Off -- otherwise turning it
         off looks identical to it being broken."""
@@ -788,7 +830,7 @@ class Notifier:
         if not idle():
             return out
         text = self.queue[0]
-        if raise_text(text):
+        if raise_text(text, seconds=read_time(text)):
             self.queue.pop(0)
         return out
 

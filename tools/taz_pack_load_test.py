@@ -40,6 +40,7 @@ import argparse
 import json
 import os
 import shutil
+import re
 import subprocess
 import sys
 import tempfile
@@ -175,6 +176,37 @@ else
   clear_err = "no clear handler was registered"
 end
 
+-- THE COSTUME BADGES, read HERE and not at the end.
+--
+-- onClear is the whole sequence that decides them: it resets every item, then
+-- applySettings puts each badge on the stage carrying its level's label. What
+-- comes next in this file is the harness replacing every object with a fresh
+-- one so that everything reads as owned -- which wipes CurrentStage. That is
+-- a fixture, not an event, and taking the reading after it would be asking
+-- what the harness did rather than what the pack did.
+costume_stages = {}
+for _, code in ipairs({"booth_zooney_tunes", "booth_ice_burg",
+                       "booth_granny_canyon"}) do
+  local o = Tracker:FindObjectForCode(code)
+  costume_stages[#costume_stages + 1] =
+      ("COSTUME %s %s"):format(code, tostring(o and o.CurrentStage))
+end
+
+-- AND WHETHER A BADGE LIGHTS UP. The stage says which costume a level wants;
+-- Active says whether the player has it, and the two are set by different
+-- code at different moments -- the stage once when the settings land, Active
+-- again every time a costume arrives. A probe that only read the stage
+-- passed happily against a build where no badge ever came out of grey.
+--
+-- Werewolf is level 5's costume in SLOT, so its badge should light; Skater is
+-- level 4's and is not sent, so Ice Burg's should stay dark.
+if ITEM then pcall(ITEM, 1, 1001, "Werewolf", 1) end
+for _, code in ipairs({"booth_zooney_tunes", "booth_ice_burg"}) do
+  local o = Tracker:FindObjectForCode(code)
+  costume_stages[#costume_stages + 1] =
+      ("LIT %s %s"):format(code, tostring(o and o.CurrentStage))
+end
+
 -- Everything owned, which is the state where a healthy pack is all green.
 for code in pairs(REAL_CODES) do
   if code:sub(1, 1) ~= "@" then
@@ -184,6 +216,17 @@ for code in pairs(REAL_CODES) do
 end
 
 local function term(t)
+  -- `^` is a PopTracker RULE PREFIX, not part of the name. It says "read what
+  -- this returns as an AccessibilityLevel rather than as a yes/no", which
+  -- changes what the answer MEANS and not which function is called.
+  --
+  -- Not stripping it was this driver's own bug, and it was an expensive one to
+  -- leave sitting: every `^$boothState|...` rule -- 121 of them -- fell past
+  -- the "$" test, was looked up as an item code, and came back "no such code".
+  -- So the suite reported the pack asking for codes it had not declared, the
+  -- pack short of green, and 121 broken terms, for a pack that was fine. A
+  -- check that cries wolf about a whole feature is a check nobody reads.
+  if t:sub(1, 1) == "^" then t = t:sub(2) end
   if t:sub(1, 1) == "$" then
     local parts = {}
     for w in t:sub(2):gmatch("[^|]+") do parts[#parts + 1] = w end
@@ -228,11 +271,28 @@ for _, row in ipairs(RULES) do
 end
 
 print(("RESULT %d %d %d %d"):format(#errors, green, other, broken))
+for _, l in ipairs(costume_stages) do print(l) end
 for _, e in ipairs(errors) do print("ERR " .. e) end
 if clear_err then print("CLEAR " .. clear_err) end
 for c in pairs(missed) do print("MISS " .. c) end
 for _, w in ipairs(worst) do print("WORST " .. w) end
 '''
+
+
+def _variants():
+    """(label, the Sandwich Checks Unlock half of the slot data) for each mode.
+
+    The hitlist is spelled out rather than rolled: this is not asking whether
+    the draw is right, it is asking whether a pack handed one loads.
+    """
+    return [
+        ("start unlocked", {"sandwich_unlock": "start_unlocked"}),
+        ("sandwich level unlocks", {"sandwich_unlock": "level_unlocks"}),
+        ("sandwich part hitlist",
+         {"sandwich_unlock": "part_hitlist",
+          "sandwich_hitlist": ["Bread", "Cheese", "Olive"],
+          "sandwich_decoys": ["Mayo", "Pickles"]}),
+    ]
 
 
 def main():
@@ -261,7 +321,25 @@ def main():
             "starting_sandwiches": 0, "sandwich_checks": 100,
             "destruction_checks": 50, "random_costumes": "one_for_one",
             "costume_map": {"5": "Werewolf", "4": "Skater"}}
+    # Which unlock mode a seed is in decides which branch of sandwichOpen
+    # runs and which badges applySettings writes, and neither is reached by
+    # the default. taz_tracker_test proves what those branches ANSWER; this
+    # proves they load, run, and leave a fully-owned pack green -- a
+    # different failure, and the one a typo in Lua actually produces.
+    _check_costume_stages(pack)
 
+    print("\n  the pack, loaded the way PopTracker loads it\n")
+    for label, extra in _variants():
+        print(f"    -- {label}")
+        rc = _one(pack, lua, dict(slot, **extra))
+        if rc:
+            print(f"\n  {_fails} failure(s)\n")
+            return rc
+    print(f"\n  {_fails} failure(s)\n")
+    return 1 if _fails else 0
+
+
+def _one(pack, lua, slot):
     script = ("PACK = " + lua_lit(pack) + "\n"
               + "SLOT = " + lua_lit(slot) + "\n"
               + "REAL_CODES = {"
@@ -277,16 +355,13 @@ def main():
     finally:
         os.unlink(path)
 
-    print("\n  the pack, loaded the way PopTracker loads it\n")
     if r.returncode != 0:
         check("the driver ran", False, (r.stderr or "").strip()[:160])
-        print(f"\n  {_fails} failure(s)\n")
         return 1
     lines = r.stdout.splitlines()
     res = next((l for l in lines if l.startswith("RESULT ")), None)
     if not res:
         check("the driver reported a result", False, r.stdout[-160:])
-        print(f"\n  {_fails} failure(s)\n")
         return 1
     nerr, green, other, broken = (int(x) for x in res.split()[1:])
     for tag, label in (("ERR", "script error"), ("CLEAR", "onClear"),
@@ -306,8 +381,172 @@ def main():
           total and green >= total - 2, f"{green} of {total} green")
     check("no access rule term is broken", broken == 0, str(broken))
 
-    print(f"\n  {_fails} failure(s)\n")
-    return 1 if _fails else 0
+    # THE COSTUME BADGES, against the stage order the world decides.
+    #
+    # The slot above pairs level 5 with Werewolf and level 4 with Skater, and
+    # the stage a badge should sit at is that level's position in
+    # TAZ_LEVEL_NAMES -- so this recomputes the answer from ap_logic.lua
+    # rather than writing 4 and 11 down here, which would only ever agree
+    # with itself.
+    # STAGES ONLY. The driver deliberately marks every declared code owned --
+    # that is the state in which a healthy pack is all green -- so "not
+    # collected" is not a state it can represent and asserting Active here
+    # would be asserting the harness. What it CAN say is which label each
+    # badge chose, which is the half that breaks.
+    # The slot above pairs level 5 (Zooney Tunes) with Werewolf and level 4
+    # (Ice Burg) with Skater, and names no costume for Granny Canyon -- so
+    # its badge is the label on its own. Recomputed from ap_logic.lua rather
+    # than written down here, which would only ever agree with itself.
+    # Nothing is held at this point, so both should be sitting in the GREYED
+    # block -- which is the half that was wrong: every badge drew lit.
+    art = _costume_order(pack)
+    n_art = len(art)
+    grey_stage = {f: i for i, f in art.items()}
+    want = {"booth_zooney_tunes": grey_stage.get("werewolf.png"),
+            "booth_ice_burg": grey_stage.get("skater.png"),
+            "booth_granny_canyon": 0}
+    got = {}
+    for l in lines:
+        if l.startswith("COSTUME "):
+            _, code, at = l.split()
+            got[code] = at
+    bad = [f"{code}: stage {got.get(code, '-')}, wanted {w}"
+           for code, w in want.items() if got.get(code) != str(w)]
+    check("each booth badge shows the costume this seed gives its level, and "
+          "the bare label when the seed names none", not bad, "; ".join(bad))
+
+    lit = {}
+    for l in lines:
+        if l.startswith("LIT "):
+            _, code, at = l.split()
+            lit[code] = at
+    # Werewolf HAS now been sent and is Zooney Tunes' costume, so that badge
+    # should have moved into the colour block -- its greyed stage plus one
+    # block. Skater was not sent, so Ice Burg stays where it was.
+    #
+    # Asserted on the STAGE, not on Active. Active was what the first version
+    # used and it was drawn lit throughout; a check that read it would have
+    # agreed with the bug.
+    want_lit = {"booth_zooney_tunes": grey_stage["werewolf.png"] + n_art,
+                "booth_ice_burg": grey_stage["skater.png"]}
+    bad = [f"{c}: stage {lit.get(c, '-')}, wanted {v}"
+           for c, v in want_lit.items() if lit.get(c) != str(v)]
+    check("a badge moves into the colour block when its level's costume "
+          "arrives, and the others stay in the grey one",
+          not bad, "; ".join(bad))
+    return 0
+
+
+def slug(name):
+    """The same slug autotracking's `sl` makes. One rule, two languages --
+    and the pack's own codes are the check that they agree, because
+    `costume_swat_officer` and `unlock_looningdale_s` only exist if it does.
+    """
+    out = re.sub(r"[^a-z0-9]+", "_", name.lower())
+    return out.strip("_")
+
+
+def _check_costume_stages(pack):
+    """items.json's costume stages must be in TAZ_LEVEL_NAMES order.
+
+    THE ORDER LIVES IN TWO PLACES and there is no way around that: the Lua
+    picks a stage NUMBER, and items.json decides which picture that number
+    is. Nothing at runtime can notice them disagreeing -- the badge simply
+    shows the wrong level's label, on every costume in the seed, and reads as
+    perfectly normal. So the two are compared here, by name.
+
+    The stage-number check further down does not cover this: swapping two
+    entries in items.json leaves every number it reports unchanged.
+    """
+    art = _costume_order(pack)          # greyed-block index -> art file
+    items = json.load(open(os.path.join(pack, "items", "items.json"),
+                           encoding="utf-8"))
+    booths = [i for i in items
+              if str(i.get("codes", "")).startswith("booth_")]
+    bad = []
+    n_art = len(art)
+    for it in booths:
+        slug_ = str(it["codes"])[len("booth_"):]
+        tag = f"images/items/costumes/tag_{slug_}.png"
+        grey_tag = f"images/items/costumes/grey_tag_{slug_}.png"
+        stages = it.get("stages") or []
+        # One label-only stage, then the greyed block, then the colour block.
+        if len(stages) != 2 * n_art + 1:
+            bad.append(f"{it['codes']}: {len(stages)} stages, "
+                       f"wanted {2 * n_art + 1}")
+            continue
+        if stages[0].get("img") != tag or stages[0].get("img_mods"):
+            bad.append(f"{it['codes']}: stage 0 should be {tag} alone")
+        for n in range(1, n_art + 1):
+            for at, pre, lbl in ((n, "grey_", grey_tag),
+                                 (n + n_art, "", tag)):
+                want = f"images/items/costumes/{pre}{art[n]}"
+                if stages[at].get("img") != want:
+                    bad.append(f"{it['codes']} stage {at}: img "
+                               f"{stages[at].get('img')!r}, wanted {want}")
+                if stages[at].get("img_mods") != f"overlay|{lbl}":
+                    bad.append(f"{it['codes']} stage {at}: overlay is "
+                               f"{stages[at].get('img_mods')!r}, wanted {lbl}")
+    print()
+    check(f"all {len(booths)} booth badges stage their costumes in "
+          f"TAZ_COSTUME_ORDER, greyed then in colour, under their own "
+          f"level's label", not bad, "; ".join(sorted(set(bad))[:4]))
+
+    # AND EVERY `img` IS A FILE. This is the check that was missing, and its
+    # absence cost a whole render: the modifiers were written INTO the path --
+    # "caveman.png|overlay|tag_ice_burg.png" -- which is not a filename, so
+    # PopTracker drew nothing and the entire Costumes row came up blank. Mods
+    # belong in `img_mods`, and an img that is not a file on disk is now a
+    # failure rather than an empty square somebody has to notice.
+    missing, piped = [], []
+    for it in items:
+        for src in [it] + list(it.get("stages", [])):
+            for field in ("img", "disabled_img"):
+                v = src.get(field)
+                if not v:
+                    continue
+                if "|" in v:
+                    piped.append(f"{it.get('codes')}: {field}={v}")
+                elif not os.path.exists(os.path.join(pack, v)):
+                    missing.append(f"{it.get('codes')}: {field}={v}")
+    check("no image path carries modifiers -- those go in img_mods",
+          not piped, "; ".join(sorted(set(piped))[:3]))
+    check("every image an item names is a file that exists",
+          not missing, "; ".join(sorted(set(missing))[:3]))
+
+
+def _costume_order(pack):
+    """Stage index -> the costume art file it should carry.
+
+    TAZ_COSTUME_ORDER comes out of the world through taz_tracker_gen, so this
+    is the world's answer arriving by the only route the pack itself uses.
+    items.json writes the booth stages in that order, and the two agreeing is
+    what nothing at runtime could ever notice: a badge would simply show the
+    wrong costume, on every level, and look entirely normal.
+    """
+    src = open(os.path.join(pack, "scripts", "ap_logic.lua"),
+               encoding="utf-8").read()
+    body = re.search(r"TAZ_COSTUME_ORDER\s*=\s*\{(.*?)\n\}", src, re.S)
+    names = re.findall(r'"([^"]+)"', body.group(1) if body else "")
+    # The art file is not the slug: Tarzan's picture is still caveman.png,
+    # which is the rename session 26 left behind.
+    art = {"Tarzan": "caveman.png"}
+    return {i + 1: art.get(n, slug(n) + ".png") for i, n in enumerate(names)}
+
+
+def _level_order(pack):
+    """Level name -> its stage index, read out of the generated Lua.
+
+    ap_logic.lua's TAZ_LEVEL_NAMES is built from the world by
+    taz_tracker_gen, so this is the world's answer arriving by the only route
+    the pack itself uses. items.json writes the costume stages in the same
+    order, and that is the thing being checked.
+    """
+    src = open(os.path.join(pack, "scripts", "ap_logic.lua"),
+               encoding="utf-8").read()
+    body = re.search(r"TAZ_LEVEL_NAMES\s*=\s*\{(.*?)\n\}", src, re.S)
+    names = re.findall(r'"([^"]+)"', body.group(1) if body else "")
+    return {n: i + 1 for i, n in enumerate(names)}
 
 
 if __name__ == "__main__":

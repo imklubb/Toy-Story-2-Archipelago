@@ -3,8 +3,12 @@
 
     py -3.13 taz_sandwich.py check          one look at all ten levels
     py -3.13 taz_sandwich.py watch          the same, live, as you play
+    py -3.13 taz_sandwich.py despawn        does emptying a level mark the
+                                            sandwiches as COLLECTED?
 
-READ-ONLY. Nothing is written.
+`check` and `watch` are READ-ONLY. `despawn` is the one that writes, it says
+so before it does, and it puts the count back afterwards -- including if you
+Ctrl-C it or it throws.
 
 Close the AP client first -- only one thing at a time on PINE.
 
@@ -172,6 +176,107 @@ def cmd_watch(G, g, args):
     return 0
 
 
+def cmd_despawn(G, g, args):
+    """THE MEASUREMENT the 1.2.0 sandwich lock rests on.
+
+    A running level whose count reads exactly 100 sends every sandwich object
+    in it 'destroycollect' (0x0024A6DC, `bnel v1,t4` against a literal 100).
+    That much is measured and is what Sandwich Checks Unlock uses to take a
+    level's sandwiches away until the seed hands them over.
+
+    What nobody has written down is whether that ALSO sets the per-sandwich
+    record at +0x004 -- the 480 bytes, one dword per sandwich, that
+    true_sandwiches trusts precisely because the client never writes them.
+
+      it does not   the despawn is clean. A level is emptied, the record
+                    still says what the player actually picked up, and
+                    unlocking it later sends nothing they did not earn.
+      it does       every despawned sandwich reads as collected. The lock
+                    still holds -- Game.satisfied refuses to send a check for
+                    a locked level whatever the fields say -- but the moment
+                    that level is UNLOCKED it would fire every check in it at
+                    once, and the client would have to snapshot and restore
+                    the record instead.
+
+    So: stand in a level with sandwiches still in it, and run this.
+    """
+    D = sys.modules["tazworld.logic"]
+    f = g.save_file
+    lid = g.level_id()
+    if lid not in D.LEVEL_ORDER:
+        raise SystemExit(f"    Taz is in level {lid}, which is a hub, a boss "
+                         f"or the title screen.\n    Stand INSIDE one of the "
+                         f"ten levels -- the destroyer only runs while a "
+                         f"level does.")
+    if g.game_state() != G.T.STATE_ACTIVE:
+        raise SystemExit("    the game is not running -- unpause, and get "
+                         "Taz standing about in the level.")
+
+    name = D.LEVEL_NAME[lid]
+    addr = G.T.level_block(lid, f) + G.T.L_SANDWICHES
+    before_count = g._u32(addr)
+    before_bits, why = raw_bitmap(G, lid, f)
+    if why:
+        raise SystemExit(f"    the bitmap for {name} reads as {why}, so there "
+                         f"is nothing to compare against.")
+
+    print(f"    {name}, save file {f}")
+    print(f"      count now      {before_count}")
+    print(f"      bitmap now     {sum(before_bits)} of 120 dwords set")
+    print()
+    print("    About to write 100 into the count and hold it for "
+          f"{args.hold:.1f}s.")
+    print("    WATCH THE SCREEN. The sandwiches should vanish.")
+    print("    The count goes back to what it was afterwards, whatever "
+          "happens.")
+    print()
+
+    try:
+        G.mem.write_u32(addr, 100)
+        time.sleep(args.hold)
+        after_bits, why2 = raw_bitmap(G, lid, f)
+    finally:
+        # Not "on success". A count of exactly 100 left behind is a level that
+        # keeps emptying itself every time it loads, and a bonus game portal
+        # the player was never granted.
+        G.mem.write_u32(addr, before_count)
+
+    print(f"    count put back to {g._u32(addr)}")
+    print()
+    if why2:
+        raise SystemExit(f"    the bitmap read back as {why2} -- inconclusive,"
+                         f" run it again.")
+
+    gained = [i for i, (a, b) in enumerate(zip(before_bits, after_bits))
+              if not a and b]
+    lost = [i for i, (a, b) in enumerate(zip(before_bits, after_bits))
+            if a and not b]
+    print(f"      bitmap after   {sum(after_bits)} of 120 dwords set")
+    print(f"      newly set      {len(gained)}"
+          + (f"  (first at index {gained[0]})" if gained else ""))
+    print(f"      cleared        {len(lost)}")
+    print()
+    if not gained and not lost:
+        print("    THE RECORD IS UNTOUCHED.")
+        print("    Emptying a level is a despawn and not a collection, so the")
+        print("    lock is clean: nothing the player did not earn can ever be")
+        print("    sent, before or after the level is unlocked. Nothing more")
+        print("    to do -- tell Claude \"bitmap unchanged\".")
+    else:
+        print("    THE RECORD MOVED.")
+        print("    'destroycollect' is writing the per-sandwich record, so a")
+        print("    despawned level reads as fully collected. The lock still")
+        print("    holds while the level is locked, but unlocking it would")
+        print("    fire every sandwich check in it at once -- the client has")
+        print("    to snapshot these 480 bytes before the write and put them")
+        print("    back after. Tell Claude \"bitmap moved\" and paste this.")
+    print()
+    print("    And the thing only you can see: did the sandwiches actually")
+    print("    disappear off the screen? If they did not, the write did not")
+    print("    land while a frame was running and the hold needs to be longer.")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -182,6 +287,10 @@ def main():
                    help="your Starting Sandwiches setting")
     c.set_defaults(fn=cmd_check)
     sub.add_parser("watch").set_defaults(fn=cmd_watch)
+    d = sub.add_parser("despawn")
+    d.add_argument("--hold", type=float, default=1.5,
+                   help="seconds to hold the count at 100 (default 1.5)")
+    d.set_defaults(fn=cmd_despawn)
     args = ap.parse_args()
 
     G = load_world()

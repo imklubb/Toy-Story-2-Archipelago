@@ -21,6 +21,7 @@ import importlib.util
 import itertools
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -59,6 +60,12 @@ def code_for(D, item):
     m = re.match(r"^(.*) Bonus Game Unlock$", item)
     if m:
         return "bonus_" + slug(m.group(1))
+    m = re.match(r"^(.*) - Sandwich Unlock$", item)
+    if m:
+        # BEFORE the generic "X Unlock" below, exactly as autotracking's
+        # codeFor has to put it -- otherwise this slugifies the whole name and
+        # asks for unlock_ice_burg_sandwich, which no pack has ever had.
+        return "sandwich_unlock_" + slug(m.group(1))
     m = re.match(r"^(.*) Unlock$", item)
     if m:
         base = slug(m.group(1))
@@ -238,6 +245,46 @@ def kits(D):
 # still have run, silently, on nothing but the default goal.
 GOALS = [0, 1, 2, 6]        # posters, bosses, unlock, all three
 
+# Sandwich Checks Unlock, and how much of what it asks for the player holds.
+#
+# PAIRED rather than crossed: "level_unlocks with half the hitlist" is not a
+# state, and sweeping it would multiply the run by three for nothing. The
+# partial rows are the ones that matter, for the same reason the partial kits
+# above do -- an all-or-nothing sweep cannot tell a rule that asks for the
+# right item from one that asks for every item.
+#
+# `half` on level_unlocks is every other level, so five levels are open and
+# five are not IN THE SAME SCENARIO. A rule that gated one level's sandwiches
+# on another's would be invisible to any row where they agree.
+SANDWICH_UNLOCKS = [
+    ("start_unlocked", "none"),
+    ("level_unlocks",  "none"),
+    ("level_unlocks",  "half"),
+    ("level_unlocks",  "all"),
+    ("part_hitlist",   "none"),
+    ("part_hitlist",   "half"),
+    ("part_hitlist",   "all"),
+]
+
+
+def sandwich_state(D, o, unlock, held):
+    """(item names the player holds, how many hitlist parts that is).
+
+    The hitlist is rolled from a fixed Random so both sides of the comparison
+    are talking about the same five parts -- in a real seed it is rolled once
+    in generate_early and carried in slot data, which is the same promise.
+    """
+    if unlock == "level_unlocks":
+        items = {"none": [], "half": D.SANDWICH_UNLOCKS[::2],
+                 "all": D.SANDWICH_UNLOCKS}[held]
+        return list(items), 0
+    if unlock == "part_hitlist":
+        need = o.get("sandwich_hitlist") or []
+        items = {"none": [], "half": need[:len(need) // 2],
+                 "all": list(need)}[held]
+        return list(items), len(items)
+    return [], 0
+
 
 def costume_maps(D):
     """The pairings worth testing: vanilla, and a shuffled one.
@@ -260,8 +307,9 @@ def scenarios(D):
             GOALS, (0, 4)):
         for kit in kits(D):
             for cmode, cmap in costume_maps(D):
-                yield mode, diff, start, posters, goal, tickets, kit, \
-                    cmode, cmap
+                for unlock, held in SANDWICH_UNLOCKS:
+                    yield (mode, diff, start, posters, goal, tickets, kit,
+                           cmode, cmap, unlock, held)
 
 
 def main():
@@ -351,12 +399,17 @@ def main():
 
     total_bad, runs = 0, 0
     for (mode, diff, start, posters, goal, tickets, kit,
-         cmode, cmap) in scenarios(D):
+         cmode, cmap, unlock, held) in scenarios(D):
         o = D.normalise({"game_mode": mode, "difficulty": diff,
                          "starting_sandwiches": start, "sandwich_checks": 1,
                          "destruction_checks": 1, "goal_conditions": goal,
-                         "random_costumes": cmode})
+                         "random_costumes": cmode,
+                         "sandwich_unlock": unlock})
         o["mode"] = mode
+        # Rolled once, into the options dict, exactly where generate_early
+        # puts it -- so location_rules and the Lua are reading one list.
+        o["sandwich_hitlist"], o["sandwich_decoys"] = D.roll_hitlist(
+            o, random.Random(3))
         if cmap:
             # STRING keys, exactly as fill_slot_data ships them -- the Lua has
             # to do the same tostring() the real pack does, and a test that
@@ -365,6 +418,15 @@ def main():
 
         state = {"Wanted Poster": posters, "Hindenbird Ticket": tickets}
         owned, counts = set(), {"poster": posters, "ticket": tickets}
+        sand_items, sand_parts = sandwich_state(D, o, unlock, held)
+        # The parts are a COUNT on the pack's side and named items on the
+        # world's. sandwichOpen counts the badge rather than looking for each
+        # name, so this is the seam where the two ways of saying it meet.
+        counts["sandwich_part"] = sand_parts
+        for item in sand_items:
+            state[item] = 1
+            if unlock == "level_unlocks":
+                owned.add(code_for(D, item))
         pool = set(D.progression_items(mode, o)) | set(D.useful_items(mode, o))
         for item in kits(D)[kit]:
             # Only hand out items the seed actually contains. The Hindenbird
@@ -394,7 +456,8 @@ def main():
             print(f"\n    {mode}/{diff}/costumes={cmode}/start={start}/"
                   f"posters={posters}/"
                   f"goal={''.join(c for c, g in zip('pbu', D.GOAL_COMBOS[goal]) if g)}"
-                  f"/tickets={tickets}/{kit}: {len(diffs)} mismatch(es)")
+                  f"/tickets={tickets}/{kit}"
+                  f"/{unlock}:{held}: {len(diffs)} mismatch(es)")
             shown = diffs if args.verbose else diffs[:6]
             for n, w, g in shown:
                 print(f"      {n}")

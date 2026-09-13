@@ -367,6 +367,174 @@ def main():
         if not ok:
             print(f"                   reported {kinds}, wanted {want}")
 
+    # ---- the shopping cart -------------------------------------------
+    #
+    # Reported after 1.1.1: an item landing while Taz is on the shopping cart
+    # can break the camera. The minecart was already covered; this was not,
+    # and it had been broken for as long as the effects have existed.
+    #
+    # MEASURED with `taz_states.py watch` on a real cart: JUMP on, VEHICLE for
+    # the ride, JUMP off, MOVE. So the state is VEHICLE_STATE, and this reads
+    # it from game.py rather than writing 0x19 out again -- `taz_states.py
+    # check` is what proves that constant is STATE_VEHICLE, and a second copy
+    # here would be a second thing to keep right.
+    print()
+    print(f"    the shopping cart -- VEHICLE_STATE 0x{G.VEHICLE_STATE:02X}, "
+          f"grace {G.RIDING_GRACE}s:")
+
+    for st in (G.VEHICLE_STATE,):
+        # POLLED, not sampled. The grace is a deadline pushed forward on
+        # every tick Taz is still on the thing, so jumping the clock from
+        # mid-ride to just-after-dismount tests a client that was asleep for
+        # ten seconds -- which is not one that exists, and it made an earlier
+        # version of this fail against perfectly good code.
+        clock5 = Clock()
+        G.time = clock5
+        trace = [(0x00, 0.0), (0x08, 4.8), (st, 5.0), (0x08, 20.0),
+                 (0x00, 20.4), (None, 60.0)]
+        f5 = Fake(G, clock5, trace)
+        rows = [(10.0, True, "riding"),
+                (20.5, True, "just off, inside the grace"),
+                (20.0 + G.RIDING_GRACE + 0.2, False, "grace expired")]
+        t = 0.0
+        for want_t, want, why in rows:
+            while t <= want_t:
+                clock5.now = 1000.0 + t
+                f5.g.death_tick()
+                t += TICK
+            clock5.now = 1000.0 + want_t
+            got = f5.g.riding()
+            ok = got == want
+            bad += 0 if ok else 1
+            print(f"      {'PASS' if ok else '*** FAIL ***':<12} "
+                  f"0x{st:02X} at {want_t:5.1f}s ({why})")
+
+    # ...and it is the reason grant_effect would say no.
+    clock6 = Clock()
+    G.time = clock6
+    f6 = Fake(G, clock6, [(0x00, 0.0), (G.VEHICLE_STATE, 5.0), (None, 60.0)])
+    clock6.now = 1000.0 + 10.0
+    why = f6.g.effects_blocked()
+    ok = why == "on a vehicle"
+    bad += 0 if ok else 1
+    print(f"      {'PASS' if ok else '*** FAIL ***':<12} effects_blocked "
+          f"says {why!r} on a vehicle")
+
+    # THE CHECK WITH TEETH. Blocking everything would pass every line above.
+    clock7 = Clock()
+    G.time = clock7
+    f7 = Fake(G, clock7, [(0x00, 0.0), (None, 60.0)])
+    clock7.now = 1000.0 + 10.0
+    ok = f7.g.effects_blocked() is None and not f7.g.riding()
+    bad += 0 if ok else 1
+    print(f"      {'PASS' if ok else '*** FAIL ***':<12} ordinary play is "
+          f"not held")
+
+    # The empty-queue case, exactly as the coaster has it: nothing calls
+    # grant_effect for the whole ride, so only death_tick running every poll
+    # can keep the deadline alive.
+    clock8 = Clock()
+    G.time = clock8
+    # The measured ride, JUMP and all: an item must not land on the hop off
+    # either, which is what the grace is for.
+    f8 = Fake(G, clock8, [(0x00, 0.0), (0x08, 4.8), (G.VEHICLE_STATE, 5.0),
+                          (0x08, 20.0), (0x00, 20.4), (None, 60.0)])
+    t = 5.0
+    while t < 20.0:
+        clock8.now = 1000.0 + t
+        f8.g.death_tick()
+        t += TICK
+    clock8.now = 1000.0 + 20.5            # an item lands just after the cart
+    ok = f8.g.riding()
+    bad += 0 if ok else 1
+    print(f"      {'PASS' if ok else '*** FAIL -- it would have fired ***':<12}"
+          f" a ride with an empty queue still holds the dismount")
+
+    # ---- slides, and being launched --------------------------------------
+    #
+    # No grace on these, unlike the cart: a slide ends in GETUPFROMSLIDE which
+    # is in the set itself, and holding for seconds after every slip on ice
+    # would be felt. So the assertion is exactly "held while in it, free the
+    # moment it ends" -- which is also what would break first if somebody
+    # added a grace here without meaning to.
+    print()
+    print(f"    slides and launches -- MID_MOVE_STATES "
+          f"{{{', '.join(f'0x{x:02X}' for x in sorted(G.MID_MOVE_STATES))}}}:")
+    for st in sorted(G.MID_MOVE_STATES):
+        clock9 = Clock()
+        G.time = clock9
+        f9 = Fake(G, clock9, [(0x00, 0.0), (st, 5.0), (0x00, 10.0),
+                              (None, 60.0)])
+        rows = [(7.0, "sliding or in mid-air", "in it"),
+                (10.5, None, "out of it, no grace")]
+        t = 0.0
+        for want_t, want, why in rows:
+            while t <= want_t:
+                clock9.now = 1000.0 + t
+                f9.g.death_tick()
+                t += TICK
+            clock9.now = 1000.0 + want_t
+            got = f9.g.effects_blocked()
+            ok = got == want
+            bad += 0 if ok else 1
+            print(f"      {'PASS' if ok else '*** FAIL ***':<12} "
+                  f"0x{st:02X} at {want_t:4.1f}s ({why}) -> {got!r}")
+
+    # Named rather than numbered, so a rename in game.py cannot quietly drop
+    # one out of the set.
+    for attr in ("SLIDE_STATE", "GETUPFROMSLIDE_STATE", "PROJECTILE_STATE",
+                 "PROJECTILESLIDE_STATE", "SPRUNG_STATE", "DONOTHING_STATE",
+                 "WATERSLIDE_STATE", "INTRANSPORT_STATE"):
+        ok = getattr(G, attr) in G.MID_MOVE_STATES
+        bad += 0 if ok else 1
+        print(f"      {'PASS' if ok else '*** FAIL ***':<12} {attr} is held")
+
+    # ---- the two real recordings, replayed ------------------------------
+    #
+    # Taken with `taz_states.py watch` on the game, and kept as traces rather
+    # than as a list of ids because a sequence is what they say. The launch is
+    # the one that matters: it drops through STATE_DONOTHING in mid-flight,
+    # and a set built from names that sounded right had both ends of that and
+    # not the middle. Replaying it is what turns "these ids are in the set"
+    # into "an item cannot land at any moment of this".
+    print()
+    print("    ...and the recordings, replayed frame by frame:")
+    RECORDED = {
+        "a launch": ([(0x00, 0.0), (0x15, 1.0), (0x1C, 1.4), (0x15, 1.8),
+                      (0x00, 3.0), (None, 20.0)], 1.0, 3.0),
+        "a Looney Lagoon slide": (
+            [(0x00, 0.0), (0x16, 1.0), (0x21, 1.5), (0x04, 3.0), (0x21, 3.4),
+             (0x15, 5.0), (0x04, 5.6), (0x00, 6.2), (None, 20.0)], 1.0, 6.2),
+    }
+    for label, (trace, first, last) in RECORDED.items():
+        clockR = Clock()
+        G.time = clockR
+        fR = Fake(G, clockR, trace)
+        held, free = [], []
+        # t from an integer index, NOT accumulated: adding 0.1 eighty times
+        # lands on 0.9999999999999999, and the boundary samples are exactly
+        # the ones this is about.
+        for i in range(int(8.0 / TICK)):
+            t = round(i * TICK, 4)
+            clockR.now = 1000.0 + t
+            fR.g.death_tick()
+            inside = first <= t < last
+            blocked = fR.g.effects_blocked() is not None
+            if inside and not blocked:
+                held.append(t)
+            if not inside and blocked:
+                free.append(t)
+        ok = not held and not free
+        bad += 0 if ok else 1
+        print(f"      {'PASS' if ok else '*** FAIL ***':<12} {label}: held "
+              f"for every frame of it, and released at the end")
+        if held:
+            print(f"                   an item could have landed at "
+                  f"{held[:6]}")
+        if free:
+            print(f"                   still held after it ended at "
+                  f"{free[:6]}")
+
     print()
     print("    ALL PASS" if not bad else f"    {bad} FAILURE(S)")
     return 1 if bad else 0

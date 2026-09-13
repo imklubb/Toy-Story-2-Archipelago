@@ -11,9 +11,12 @@ be re-derived from the same dump.
     py -3.13 taz_states.py check      offline. Everything, against the dump.
     py -3.13 taz_states.py gate 0x03 0x3A
                                       would the game allow that transition?
+    py -3.13 taz_states.py watch      LIVE. What state is Taz in right now?
 
-All of it is offline and needs only ee_dump.bin -- take one with
-`python tools/taz_ramdump.py --out ee_dump.bin`.
+All of it except `watch` is offline and needs only ee_dump.bin -- take one
+with `python tools/taz_ramdump.py --out ee_dump.bin`. `watch` needs the game
+running and the AP client closed, because only one thing at a time can hold
+PINE. It writes nothing.
 
 WHY THE POINTER ARRAY AND NOT THE STRINGS
 
@@ -27,6 +30,7 @@ blob means nothing. Only the pointer array gives the ids.
 import importlib.util
 import os
 import struct
+import time
 import sys
 import types
 
@@ -160,6 +164,50 @@ def client_names(G):
 
 
 # ------------------------------------------------------------------- verbs
+
+def cmd_watch():
+    """Print Taz's state, by name, every time it changes.
+
+    Written for one question the table cannot answer: the state ids and their
+    names are read out of the binary, so `STATE_VEHICLE` is a fact -- but
+    WHICH state the shopping cart puts Taz in is not written down anywhere.
+    Three of them could be it (see RIDING_STATES in game.py), and the client
+    currently holds all three because nobody has looked.
+
+    So: get on the cart and read what it says. Then RIDING_STATES can be the
+    one that is true instead of the three that might be.
+
+    Useful for anything else of the same shape. A state nobody has a name for
+    is a state nobody can write a rule about.
+    """
+    b = blob()
+    nm, G = names(b), load_game()
+    mine = client_names(G)
+    if G.mem is None:
+        raise SystemExit("    pcsx2_mem could not be imported -- pine.py has "
+                         "to be in worlds/tazwanted/pcsx2_interface/.")
+    g = G.Game()
+    if not g.connect():
+        raise SystemExit("    could not reach PCSX2. Is it running with the "
+                         "game booted, PINE on, and the AP client closed?")
+    print("\n    Taz's state, live. Ctrl-C to stop.\n")
+    last = object()
+    try:
+        while True:
+            st = g.taz_state()
+            if st != last:
+                last = st
+                if st is None:
+                    print("    --    (nothing to read)")
+                else:
+                    ours = ", ".join(mine.get(st, [])) or ""
+                    print("    0x%02X  %-28s %s"
+                          % (st, nm.get(st, "?"), ours))
+            time.sleep(0.05)
+    except KeyboardInterrupt:
+        print()
+    return 0
+
 
 def cmd_table():
     b = blob()
@@ -306,6 +354,15 @@ def cmd_check():
         ("SPINDOWN_STATE", "STATE_SPINDOWN"),
         ("PHONEBOX_STATE", "STATE_ENTERINGPHONEBOX"),
         ("VEHICLE_STATE", "STATE_VEHICLE"),
+        # The states in which the game is moving Taz and an incoming filler
+        # or trap has to wait -- MID_MOVE_STATES in game.py. Named here so
+        # every one of them is a fact this checks rather than a number.
+        ("PROJECTILE_STATE", "STATE_PROJECTILE"),
+        ("PROJECTILESLIDE_STATE", "STATE_PROJECTILESLIDE"),
+        ("SPRUNG_STATE", "STATE_SPRUNG"),
+        ("DONOTHING_STATE", "STATE_DONOTHING"),
+        ("WATERSLIDE_STATE", "STATE_WATERSLIDE"),
+        ("INTRANSPORT_STATE", "STATE_INTRANSPORT"),
     ]
     for attr, want in pairs:
         val = getattr(T, attr, None)
@@ -371,6 +428,8 @@ def main():
         return cmd_check()
     if verb == "gate":
         return cmd_gate(sys.argv[2:])
+    if verb == "watch":
+        return cmd_watch()
     print(__doc__)
     return 2
 

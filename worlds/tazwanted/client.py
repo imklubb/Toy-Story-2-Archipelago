@@ -131,8 +131,22 @@ BOSS_UNLOCK_OF = {
 BONUS_UNLOCK_OF = {f"{name} Bonus Game Unlock": lid for lid, name in D.LEVELS
                    if lid not in D.NO_BONUS}
 
+SANDWICH_UNLOCK_OF = {f"{name} - Sandwich Unlock": lid
+                      for lid, name in D.LEVELS}
+
 WANTED_POSTER = "Wanted Poster"
 HINDENBIRD_TICKET = "Hindenbird Ticket"
+
+# Said in the game's own subtitle box when a level's sandwiches come unlocked
+# while the player is standing in it.
+#
+# The game builds a level's collectables when the level loads, so there is no
+# way to put them back into one that is already running -- and the client just
+# spent that level's entry making sure they were not there. Telling the player
+# to walk out and back in is not an apology for a limitation, it IS the
+# instruction: the trip is what spawns them.
+SANDWICH_UNLOCK_TEXT = ("You've unlocked sandwiches for this level! To make "
+                        "them spawn, leave the level and come back!")
 
 # Shown on a boss door that has been granted while its hub was already loaded.
 # 38 characters -- Dodge City's vanilla line is the shortest slot at 42, and
@@ -227,6 +241,22 @@ class Client:
             if nm in D.COSTUME_ID_BY_NAME}
         self.spawns = _imports.data(SPAWN_FILE) or {}
 
+        # THIS SEED'S SANDWICH HITLIST, out of slot data by the same route the
+        # costume map takes. Empty on every seed that is not a hitlist seed,
+        # and on every seed rolled before 1.2.0.
+        self.hitlist = list(self.opt.get("sandwich_hitlist") or [])
+        self.decoys = list(self.opt.get("sandwich_decoys") or [])
+        if (self.opt.get("sandwich_unlock") == "part_hitlist"
+                and not self.hitlist):
+            # A hitlist seed whose hitlist did not arrive. There is no honest
+            # way to decide what to lock, and the two ways to be wrong are not
+            # equal: locking wrongly hides content the player has earned and
+            # can cost them checks, while unlocking wrongly costs them
+            # nothing they cannot get back. So it fails OPEN, and says so.
+            N.log.warning("this seed says Sandwich Part Hitlist but sent no "
+                          "hitlist; leaving every level's sandwiches "
+                          "unlocked rather than guessing")
+
         # What the server has given us, and what we have told it about.
         self.received = []              # item names, in order
         self.sent = set()               # location ids
@@ -253,8 +283,16 @@ class Client:
         self._go_mode_said = False
         self.bonus = set()
         self.costumes = set()
+        self.sandwich_unlocks = set()   # levels, from "<Level> - Sandwich Unlock"
+        self.parts_found = set()        # hitlist and decoy parts alike
         self.posters = 0
         self.tickets = 0
+        # The level the sandwich message is currently about, whether this
+        # visit to it began with the sandwiches taken away, and whether the
+        # player has already been told. Reset together when the level changes.
+        self._sandwich_lid = None
+        self._sandwich_emptied = False
+        self._sandwich_said = False
 
         self.effect_queue = deque()
         self.active_traps = {}
@@ -414,6 +452,7 @@ class Client:
         """
         self.levels, self.bosses, self.bonus, self.costumes = \
             set(), set(), set(), set()
+        self.sandwich_unlocks, self.parts_found = set(), set()
         self.posters = self.tickets = 0
 
         # Starting levels are precollected at generation, so the server never
@@ -433,6 +472,13 @@ class Client:
                 self.bonus.add(BONUS_UNLOCK_OF[name])
             elif name in G.COSTUME_BY_NAME:
                 self.costumes.add(G.COSTUME_BY_NAME[name])
+            elif name in SANDWICH_UNLOCK_OF:
+                self.sandwich_unlocks.add(SANDWICH_UNLOCK_OF[name])
+            elif name in D.SANDWICH_PARTS:
+                # Decoys are counted too. What a part IS depends on this
+                # seed's hitlist, not on the name, and sandwich_locked is the
+                # one place that decides -- so this only records arrival.
+                self.parts_found.add(name)
             elif name == WANTED_POSTER:
                 self.posters += 1
             elif name == HINDENBIRD_TICKET:
@@ -474,6 +520,34 @@ class Client:
                     self.notify.push(
                         N.item_line(n, sender, own=not sender), flags)
         return new
+
+    # ----------------------------------------------------------- sandwiches
+
+    def hitlist_missing(self):
+        """The parts on this seed's hitlist that have not arrived yet."""
+        return [p for p in self.hitlist if p not in self.parts_found]
+
+    def sandwich_levels_unlocked(self):
+        """The levels whose sandwiches are there to be picked up.
+
+        One rule per mode and nothing else in it, so that the answer to "why
+        are there no sandwiches in here" is always one line long.
+        """
+        mode = self.opt.get("sandwich_unlock", "start_unlocked")
+        if mode == "level_unlocks":
+            return set(self.sandwich_unlocks)
+        if mode == "part_hitlist" and self.hitlist:
+            # All ten at once, or none of them. The list is the gate; there is
+            # nothing level-shaped about which part opens what.
+            return (set(D.LEVEL_ORDER) if not self.hitlist_missing()
+                    else set())
+        # start_unlocked, a pre-1.2.0 seed, or a hitlist seed that did not
+        # send its hitlist -- all of which mean the game as it shipped.
+        return set(D.LEVEL_ORDER)
+
+    def sandwich_locked(self):
+        """The levels whose sandwiches must not be allowed to exist."""
+        return set(D.LEVEL_ORDER) - self.sandwich_levels_unlocked()
 
     # ---------------------------------------------------------------- goal
 
@@ -1245,10 +1319,21 @@ class Client:
                 continue
             refused = self.catcher_refused(kill[0])
             if refused:
-                out.append(f"{ERROR_PREFIX}Catcher check in "
-                           f"{D.CATCHER_LEVEL_NAME.get(kill[0], kill[0])}"
-                           f" not sent: "
-                           f"{refused}")
+                # THE LOG, NOT THE CLIENT, and in red least of all. This is
+                # the rules working: the level's costume has not arrived, so
+                # the fight was never winnable and there is no check to send.
+                # Saying so in the client reads as a fault -- something went
+                # wrong, a check was lost -- when nothing did, and it says it
+                # every time the player walks past that keeper.
+                #
+                # The map already shows the pin out of logic and the Booth
+                # Costumes row already shows which costume is missing, so the
+                # player has two better answers than this one. It stays in
+                # logs/ for the case where a check really is missing and
+                # somebody needs to know why.
+                N.diag.debug("catcher: %s not sent -- %s",
+                             D.CATCHER_LEVEL_NAME.get(kill[0], kill[0]),
+                             refused)
                 # The judge banks an index the moment it fires, so without
                 # this it goes on believing that catcher is done and beating
                 # it again -- after the costume finally arrives -- produces
@@ -1294,6 +1379,19 @@ class Client:
         out += g.prompt_gate_set(bool(self.opt.get("hide_standard_hints",
                                                    True)))
         g.sandwich_tick(self.bonus)
+        # AFTER the spoof, always. Both write the same field and they want
+        # different numbers in it: the spoof is arranging for a hub to build
+        # portals, the lock is arranging for a level to empty itself. The lock
+        # touches only levels this seed has not unlocked, and for those the
+        # spoof has nothing to be right about -- so the last write wins and it
+        # should be this one.
+        locked = self.sandwich_locked()
+        # Read by Game.satisfied, which is what stops a despawn ever being
+        # mistaken for a hundred collected sandwiches. Assigned every tick
+        # rather than when it changes, so a resync cannot leave it stale.
+        g.sandwich_locked = locked
+        out += g.sandwich_lock_tick(locked)
+        self._sandwich_message(g, locked)
         # Holds the slow motion off a bounty banner the client raised. Does
         # nothing at all unless one is up, and never touches the game's own.
         g.bounty_tick()
@@ -1354,6 +1452,46 @@ class Client:
         # would print each one twice.
         self.new_checks()
         return out
+
+    def _sandwich_message(self, g, locked):
+        """Tell the player to walk out, when that is the thing they need.
+
+        The message is only true of ONE situation: this visit began with the
+        level emptied, and the unlock arrived while they were still in it.
+        Every other way of ending up in an unlocked level -- walking into one
+        that was already unlocked, or coming back after the unlock -- has the
+        sandwiches lying there, and saying it then would be wrong rather than
+        merely noisy.
+
+        So it is not "did the set change", it is "was THIS visit emptied".
+        Everything resets when the level does, which is also the trip that
+        makes the message untrue.
+        """
+        if self.opt.get("sandwich_unlock", "start_unlocked") == \
+                "start_unlocked":
+            return
+        lid = g.level_id()
+        if lid != self._sandwich_lid:
+            self._sandwich_lid = lid
+            self._sandwich_emptied = False
+            self._sandwich_said = False
+        if lid not in D.LEVEL_ORDER:
+            return
+        if lid in locked:
+            self._sandwich_emptied = True
+            return
+        if self._sandwich_said or not self._sandwich_emptied:
+            return
+        if g.game_state() != T.STATE_ACTIVE:
+            # The Notifier holds the queue until the player has control
+            # anyway; this is so the message is not spent during a load, when
+            # the level id is briefly whatever we just left.
+            return
+        self._sandwich_said = True
+        self.notify.always(SANDWICH_UNLOCK_TEXT)
+        N.log.info("%s: sandwiches unlocked while you are standing in it -- "
+                   "leave and come back to make them spawn",
+                   D.LEVEL_NAME[lid])
 
     def bonus_message_locations(self):
         """The location ids behind the game's three own message boxes.

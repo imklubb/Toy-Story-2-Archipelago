@@ -569,6 +569,82 @@ def coin_bundle_rule(
 # HAMM'S 50 COINS TOKEN RULE
 # ============================================================
 
+def can_reach_hamm(state: CollectionState, player: int, level: str, skips: int) -> bool:
+    """Can the player physically get to Hamm in this level?
+
+    Pulled out of the 50-coin rule so the shop can share it: a shop slot and the
+    vanilla token are gated on the exact same walk across the level, and only
+    differ in what they then want in the wallet. The movement requirement is
+    whatever logic_data records for that level's "Hamm's 50 Coins Token" row,
+    which stays the authoritative source even in modes where that LOCATION is
+    never created (shopsanity, or Hamm Checks off) — the row is data about where
+    Hamm stands, not about the token."""
+    return _reach(state, player, f"{level} - Hamm's 50 Coins Token", skips)
+
+
+def hamm_coins_rule(
+    state: CollectionState,
+    player: int,
+    level: str,
+    coins_needed: int,
+    skips: int,
+    world: "ToyStory2World",
+) -> bool:
+    """Does the player have `coins_needed` coins available in this level?
+
+    Coinsanity ON: coins arrive as "Coin Bundle - <level>" ITEMS, so this is a
+    plain AP item count — ceil(coins_needed / received bundle size) bundles.
+    Native counting, no coin-reachability maths at all.
+
+    Coinsanity OFF: coins are picked up in the level, so `coins_needed` of that
+    level's physical coins have to be logically reachable."""
+    options = world.options
+    coins = COIN_DATA.get(level, [])
+    if options.coinsanity.value:
+        # The ceiling is what the level is WORTH, not what it holds — under
+        # Coin Total Per Level: Uniform 99, a 63-coin level still sends 99
+        # coins' worth of bundles, and a shop slot priced above 63 is perfectly
+        # buyable. Comparing against the physical count here would have called
+        # those slots unreachable and quietly cut the seed's logic short.
+        if coins_needed > world._coin_total(level):
+            return False
+        recv_size = options.coinsanity_received_bundle_size.value or 5
+        import math as _math
+        bundles_needed = _math.ceil(coins_needed / recv_size)
+        return state.has(f"Coin Bundle - {level}", player, bundles_needed)
+    # Coinsanity off: the only coins that exist are the ones in the level, so
+    # the physical count is both the ceiling and the thing being counted.
+    if len(coins) < coins_needed:
+        return False
+    reachable = sum(1 for i in range(len(coins))
+                    if can_reach_coin(state, player, level, i, skips))
+    return reachable >= coins_needed
+
+
+def hamm_shop_slot_rule(
+    state: CollectionState,
+    player: int,
+    level: str,
+    coins_needed: int,
+    skips: int,
+    world: "ToyStory2World",
+) -> bool:
+    """Access rule for one "<level> - Hamm's Shop - Slot N" location.
+
+    `coins_needed` is precomputed at generation (see World._shop_gates) and is
+    simply this slot's own price, in coins -- a THRESHOLD, since Hamm counts the
+    coins and keeps none. Everything after that is shared with the vanilla
+    token: raise the coins, and walk to Hamm.
+
+    Deliberately expressed in coins rather than bundles so the one rule covers
+    both Coinsanity states. With it on, hamm_coins_rule turns the figure into a
+    Coin Bundle item count; with it off, into "this many of the level's coins are
+    logically reachable"."""
+    if not hamm_coins_rule(state, player, level, coins_needed, skips, world):
+        return False
+    return can_reach_hamm(state, player, level, skips)
+
+
 def hamms_50_coins_rule(
     state: CollectionState,
     player: int,
@@ -578,35 +654,17 @@ def hamms_50_coins_rule(
     moves_or: List[str],
     world: "ToyStory2World",
     move_check=None,
+    coins_needed: int = 50,
 ) -> bool:
-    """Player needs 50 coins in this level AND the move requirements to reach
-    Hamm. How "50 coins" is satisfied depends on Coinsanity:
-      - Coinsanity ON: coins come from received Coin Bundle items. Need enough
-        bundles for this level that bundles * received_bundle_size >= 50.
-      - Coinsanity OFF: coins are collected in-level, so need 50 of the level's
-        coins to be physically reachable.
+    """Player needs `coins_needed` coins in this level AND the move requirements
+    to reach Hamm. The coin half is hamm_coins_rule (Coinsanity-aware); the
+    default of 50 is the vanilla token's toll.
+
     move_check, if given, is a callable(state, player) -> bool used INSTEAD of
     moves_and/moves_or, for movement logic the flat lists can't express (e.g.
     "Pole Climb OR (Double Jump AND Ledge Grab)")."""
-    options = world.options
-    coins = COIN_DATA.get(level, [])
-    level_max = len(coins)
-    # A level with fewer than 50 coins can never satisfy Hamm either way.
-    if level_max < 50:
+    if not hamm_coins_rule(state, player, level, coins_needed, skips, world):
         return False
-
-    if options.coinsanity.value:
-        # Need enough received bundles for THIS level to total >= 50 coins.
-        recv_size = options.coinsanity_received_bundle_size.value or 5
-        import math as _math
-        bundles_needed = _math.ceil(50 / recv_size)
-        if not state.has(f"Coin Bundle - {level}", player, bundles_needed):
-            return False
-    else:
-        reachable = sum(1 for i in range(level_max)
-                        if can_reach_coin(state, player, level, i, skips))
-        if reachable < 50:
-            return False
 
     if move_check is not None:
         return move_check(state, player)
@@ -773,6 +831,22 @@ def set_rules(world: "ToyStory2World") -> None:
                     loc.access_rule = (lambda state, l=lvl, b=bn:
                         coin_bundle_rule(state, player, l, b, bundle_size, skips, world))
                     break
+
+    # ── HAMM'S SHOP SLOTS ───────────────────────────────────────
+    # These locations exist only in shopsanity and are created in code rather
+    # than coming from the sheet, so they need their rules attached here. The
+    # per-slot gate was computed at generation (the slot's own price, in coins);
+    # all this loop does is close over it.
+    shop_locs = set(getattr(world, "shop_locations", ()) or ())
+    if shop_locs:
+        from .locations import shop_location_name
+        for lvl in getattr(world, "_shop_price_map", {}):
+            for slot_idx, gate in enumerate(world._shop_gates(lvl)):
+                loc_name = shop_location_name(lvl, slot_idx + 1)
+                if loc_name not in shop_locs:
+                    continue
+                rule(loc_name, (lambda state, l=lvl, g=gate:
+                                hamm_shop_slot_rule(state, player, l, g, skips, world)))
 
     # ── ALL SHEET LOCATIONS (data-driven compiled rules) ────────
     # Every coin and non-coin location's reachability — base logic, the Easy/

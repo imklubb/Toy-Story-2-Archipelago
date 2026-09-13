@@ -70,6 +70,40 @@ SANDWICH_GOAL = D.SANDWICH_GOAL
 # number the game itself cannot produce, which makes it self-identifying.
 SPOOF_COUNT = SANDWICH_GOAL + 1
 
+# ...and what the LOCK writes, which is the number the spoof spends all its
+# effort avoiding. 1.1.1 read 0x0024A6DC as a hazard, because everything that
+# hit it emptied a level somebody was playing. It is a lever as well, and
+# Sandwich Checks Unlock pulls it deliberately: a level whose sandwiches the
+# seed has not handed over yet reads exactly 100 for as long as it takes the
+# game's own collectible update to send every one of them 'destroycollect'.
+#
+# MEASURED, session 28, on the real game -- `taz_sandwich.py despawn`, which
+# is the tool that took the reading and is still there to take it again:
+#
+#   Zooney Tunes, 0 collected, count written to 100 and held 1.5s
+#     the sandwiches VISIBLY DISAPPEARED from the level
+#     the per-sandwich record at +0x004 was UNCHANGED: 0 dwords set before,
+#     0 after, 0 newly set, 0 cleared
+#
+# Both halves matter and neither is enough alone. The first says the write
+# lands at the client's rate at all; the second says a despawn is a DESPAWN
+# and not a collection -- so emptying a level cannot manufacture progress the
+# player did not earn, before or after it is unlocked, and the client never
+# has to touch the 480 bytes it otherwise never writes.
+#
+# Nothing else in the client may write this number. `_w32_lock` is the only
+# door, and taz_sandwich_test asserts it is the only caller.
+DESPAWN_COUNT = SANDWICH_GOAL
+
+# How long a locked level is held at DESPAWN_COUNT once it is running.
+#
+# One frame is enough -- the destroyer runs every frame, not once at load --
+# so this is not a race to win, it is a margin. At sixty frames a second a
+# second is sixty chances, and the cost of overshooting is only that the
+# level entrance shows a wrong number for that long, in a level whose
+# sandwiches are all gone anyway.
+LOCK_HOLD_SECONDS = 1.0
+
 
 def __getattr__(name):
     """Fall back to logic for any name this module does not define.
@@ -444,6 +478,35 @@ ANIM_DEFEATED  = 6
 # undefeated. It only means anything as part of DESPAWN_RECIPE below.
 ANIM_DESPAWN   = 0xE
 
+# THE SHRINK REQUEST. Four words on the sub-object, and the reason three
+# attempts at the wall all failed: state 14 does not remove anything by
+# itself, it only DRIVES an effect that was asked for before it was entered.
+#
+#   00164100  case 14 begins
+#   00164104  jal   0x001C7B00           the effect driver...
+#   00164108  addiu a1, s1, 0x310        ...reading this block
+#   00164110  lwc1  f0, 0xD0(s2)         the object's SCALE
+#   00164114  c.eq.s f0, f20             f20 is 0.0
+#   0016411C  bc1f  0x0016427C           not zero yet -> come back next frame
+#
+# 0x001C7B00 dispatches on the block's first word through a six-entry table
+# at 0x0049C840, and mode 3 (0x001C7C74) is the one that writes obj+0xD0,
+# +0xD4 and +0xD8 -- the scale. Only when it reaches 0.0 does case 14 get past
+# that branch to the reparent and the destroy.
+#
+# BOTH of the game's own routes into state 14 write this block first, with
+# identical values, which is what makes them values rather than guesses:
+#
+#   the kill          0x00163E50 .. 0x00163E88
+#   the distance cull 0x00163614 .. 0x0016364C
+E_FX_MODE  = 0x310      # via E_SUB: which effect. 3 = shrink to nothing
+E_FX_TIMER = 0x314      # via E_SUB: 1.5, and the driver moves it by dt
+E_FX_DIR   = 0x318      # via E_SUB: 1 = forwards
+E_FX_SPAN  = 0x31C      # via E_SUB: 1.2
+FX_SHRINK  = 3
+FX_TIMER_START = 0x3FC00000     # 1.5
+FX_SPAN_VALUE  = 0x3F99999A     # 1.2
+
 # The documented animation list is INCOMPLETE -- 9, 12 and 15 all show up in
 # practice, and two different kills were observed ending on 12 and on 14. So
 # never key a kill on a specific animation id.
@@ -522,6 +585,41 @@ TRANSFORM_VERDICT = 0.5
 # Nothing may be handed to Taz until he is off and back on his feet. Measured
 # at 3.17s from the cart ending to walking; the remainder is margin.
 COASTER_GRACE = 3.5
+
+# ------------------------------------------------------------- the shopping
+# cart, which is NOT the minecart and was not covered by anything.
+#
+# Reported after 1.1.1: a filler or a trap landing while Taz is on the
+# shopping cart can break the camera. Not a new bug -- it has been there as
+# long as the effects have. The minecart was covered because somebody noticed
+# it; this was not.
+#
+# MEASURED, session 28, with `taz_states.py watch` and a real cart:
+#
+#   0x08  STATE_JUMP        getting on
+#   0x19  STATE_VEHICLE     the ride, held for the whole of it
+#   0x08  STATE_JUMP        getting off
+#   0x00  STATE_MOVE        walking again
+#
+# So it is STATE_VEHICLE and nothing else -- `VEHICLE_STATE` down in the
+# transition-gate constants, which `taz_states.py check` already asserts is
+# STATE_VEHICLE against the game's own name table. The test is written
+# against that constant rather than against 0x19, because two hand-written
+# copies of one fact is how this project has been bitten before.
+#
+# The reading also settles the shape of the dismount: he leaves the cart into
+# a JUMP, so the moment an item must not arrive is a hop and a landing rather
+# than the minecart's long fling.
+
+# The same grace the coaster gets. Not timed for a cart specifically -- the
+# dismount is a jump and is plainly shorter than the minecart's measured
+# 3.17s of being thrown clear, so this is the nearest measured number and it
+# is generous. Generous is the right direction: a deferred effect is HELD and
+# never dropped -- client.py leaves it at the head of the queue and asks again
+# next tick -- so too long costs a player a few seconds, and too short costs
+# them their camera.
+RIDING_GRACE = COASTER_GRACE
+
 
 TNT_STATE    = 0x4F      # eating dynamite. Confirmed by comparing a still
                          # snapshot against one taken mid-explosion.
@@ -753,6 +851,70 @@ BUBBLEGUM_STATE = 0x3A             # STATE_BUBBLEGUM
 # against the game's own table like every other state constant.
 SLIDE_STATE = 0x03                 # STATE_SLIDE -- slipping over
 GETUPFROMSLIDE_STATE = 0x04        # STATE_GETUPFROMSLIDE -- and standing up
+
+# The rest of the states in which the game, not the player, is moving Taz.
+# All eight are asserted against the binary's own name table by
+# `taz_states.py check`; see MID_MOVE_STATES for what each is for.
+PROJECTILE_STATE      = 0x15       # STATE_PROJECTILE -- fired
+PROJECTILESLIDE_STATE = 0x16       # STATE_PROJECTILESLIDE -- and skidding
+SPRUNG_STATE          = 0x18       # STATE_SPRUNG -- bounced off something
+DONOTHING_STATE       = 0x1C       # STATE_DONOTHING -- mid-launch, measured
+WATERSLIDE_STATE      = 0x21       # STATE_WATERSLIDE -- the flumes
+INTRANSPORT_STATE     = 0x31       # STATE_INTRANSPORT -- being carried
+
+# --------------------------------------------- slides, and being launched
+#
+# Reported after the 1.2.0 test run, alongside the shopping cart: filler and
+# traps must also wait while Taz is sliding or being launched. Same class of
+# thing as the cart and the rollercoaster -- the GAME is driving him, and an
+# effect that seizes control mid-way fights it.
+#
+# MEASURED, session 28, with `taz_states.py watch` on the real game. A launch:
+#
+#   0x15  STATE_PROJECTILE
+#   0x1C  STATE_DONOTHING          <-- in the MIDDLE of it
+#   0x15  STATE_PROJECTILE
+#
+# and a slide in Looney Lagoon, end to end:
+#
+#   0x00  STATE_MOVE
+#   0x16  STATE_PROJECTILESLIDE
+#   0x21  STATE_WATERSLIDE
+#   0x04  STATE_GETUPFROMSLIDE
+#   0x21  STATE_WATERSLIDE
+#   0x15  STATE_PROJECTILE
+#   0x04  STATE_GETUPFROMSLIDE
+#   0x00  STATE_MOVE
+#
+# STATE_DONOTHING is the one that could not have been guessed, and the first
+# version of this did not have it: a launch drops through it mid-flight, so
+# there was a hole in the middle of exactly the sequence this exists to cover.
+# A set assembled from names that sound right had the two ends and not the
+# gap between them -- which is the whole argument for taking the reading.
+#
+# The slide needs nothing new. Every state it passes through was already here,
+# and the recording is kept because it says so: a trace that changes nothing
+# is still the difference between believing this works and knowing it.
+#
+# Two are held without having been seen in either trace. STATE_SPRUNG is the
+# remaining name that says Taz was thrown by something, and STATE_INTRANSPORT
+# is Caleb's, on the same reasoning -- being carried is being driven. Holding
+# is safe in the one direction that matters: a deferred effect is HELD and
+# never dropped, so an unnecessary one costs a few seconds and a missing one
+# costs the player whatever they were in the middle of.
+#
+# Every id here is a NAMED constant checked against the game's own state-name
+# table by `taz_states.py check`, so none of them is a number somebody has to
+# take on trust.
+#
+# Deliberately NO grace period. A slide already ends in GETUPFROMSLIDE, which
+# is in the set, and slides are common enough that a few seconds of hold after
+# every one would be felt.
+MID_MOVE_STATES = frozenset({
+    SLIDE_STATE, GETUPFROMSLIDE_STATE, PROJECTILE_STATE,
+    PROJECTILESLIDE_STATE, SPRUNG_STATE, DONOTHING_STATE,
+    WATERSLIDE_STATE, INTRANSPORT_STATE,
+})
 SPINUP_STATE = 0x0C                # STATE_SPINUP
 SPIN_STATE = 0x0D                  # STATE_SPIN -- the middle of one
 SPINDOWN_STATE = 0x0E              # STATE_SPINDOWN
@@ -1320,20 +1482,94 @@ DESPAWN_RADIUS = 1200.0
 # and that word is known to be one the game acts on.
 # CONFIRMED live: the keeper faded out and left the array after 1.5s, and
 # TOTAL_ENEMY_COUNT went 12 -> 11 with it. This is the vanish frame from the
-# recording, copied out whole -- the flag, the rate, and the animation. Anim 14
-# on its own does nothing, which is what the first attempt proved; it only
-# means anything alongside the flag.
+# recording -- the flag, the rate, and the animation. Anim 14 on its own does
+# nothing, which is what the first attempt proved; it only means anything
+# alongside the flag. It was NOT the whole story, though the comment here
+# said so for two sessions: see "THE INVISIBLE WALL" below.
 #
 # Each entry is (where, offset, op, value). "|" sets bits without disturbing
 # the rest of the word, which matters for 0x1F8: it is the shared actor flags
 # field, so a plain write would clear whatever else the keeper had set.
 DESPAWN_RECIPE = [
+    # FIRST, and on its own account: this is the write that makes the removal
+    # permanent, and putting it ahead of the animation means there is no frame
+    # in which the keeper is in state 14 and still able to wake up. On its own
+    # it is exactly what the game's own TRIGGER script does to switch an enemy
+    # off (0x00274E44 clears E_ALIVE and touches nothing else).
+    ("sub", E_ALIVE, "=", 0),           # AND IT NEVER COMES BACK -- see below
+    # THE SHRINK, ASKED FOR BEFORE THE STATE IS ENTERED, exactly as both of
+    # the game's own routes into state 14 do it. Without these four words the
+    # state does nothing at all: see E_FX_MODE above.
+    ("sub", E_FX_MODE, "=", FX_SHRINK),
+    ("sub", E_FX_TIMER, "=", FX_TIMER_START),
+    ("sub", E_FX_DIR, "=", 1),
+    ("sub", E_FX_SPAN, "=", FX_SPAN_VALUE),
     ("obj", 0x1F8, "|", 0x20),          # the flag the vanish begins with
     ("sub", E_ANIM, "=", ANIM_DESPAWN),
     ("sub", E_ANIM + 4, "=", ANIM_DESPAWN),
     ("obj", 0x1F0, "=", 0xC5800000),    # -4096.0, the fade rate, steepened
     ("obj", 0x1E4, "=", 0x01000000),    # and the fade value straight to zero
 ]
+
+# THE INVISIBLE WALL, AND THE THREE THINGS IT WAS NOT.
+#
+# Reported after 1.2.0: a solid obstacle exactly where a despawned keeper had
+# been standing. It took four goes, and the first three were all answers
+# reasoned out of the disassembly and shipped without a measurement. This one
+# is the other way round -- `taz_despawn.py why` was written first, and it
+# reported the same six lines for every keeper in Zooney Tunes:
+#
+#   dormant  anim 14  alive 0  ready 0  scale 1.000  fade 01000000  flags 1020
+#
+# Every write in the recipe had landed. The keeper was in state 14, invisible,
+# and its SCALE WAS STILL EXACTLY 1.000 three seconds later, and still 1.000
+# a minute after that. Nothing was in progress. Nothing was ever going to be.
+#
+# Because state 14 does not remove anything. It DRIVES an effect, and the
+# effect has to be asked for first -- see E_FX_MODE above for the four words
+# and the two places the game writes them. Without them, case 14 reads the
+# scale, sees 1.0, and returns; the reparent at 0x00164178 and the destroy at
+# 0x001641B8 are both past that branch and neither is ever reached.
+#
+# So the recipe wrote every visible consequence of a despawn -- the alpha, the
+# fade rate, the animation -- and none of its cause. A keeper it had processed
+# was invisible and completely intact. That is the wall, and it is why the
+# wall stood exactly where the keeper stood: the keeper was still standing
+# there.
+#
+# WHAT IT WAS NOT, all three checked and all three discarded:
+#
+#   obj+0x1D4 is the actor's SHADOW. 0x0023D120 frees the old one, allocates
+#   0x70E0 bytes tagged "C:/Taz/Source/actors.cpp" and prints "Could not
+#   create shadow for actor" if that fails. The kill FREES it (0x00163E9C)
+#   and only then nulls the field; we cannot call free, so writing 0 orphaned
+#   28,896 bytes and removed nothing. Tested live. The wall stayed.
+#
+#   E_READY (sub+0x304) gates the destroy at 0x001641B0, and setting it looked
+#   like the answer for the same reason the shadow did. Tested live with
+#   `all --variant ready`: `ready` went 0 -> 1 and NOTHING ELSE CHANGED,
+#   because that gate is fifteen instructions past the branch we were stuck
+#   on. It is not in this recipe. The game sets it itself, at 0x00164B90,
+#   once the model has actually been released.
+#
+#   obj+0x1F8 bit 0x1000 is cleared by the game 0.64s after a takedown, and
+#   the recipe leaves it set. It is a per-frame RESULT -- 0x00178084 and
+#   0x0023F0C0 both call 0x0030CD18 and set or clear it from what it returns
+#   -- so writing it would imitate nothing.
+#
+# E_ALIVE STAYS, and it is the one of the three that was right about
+# something. Case 0 of the same jump table wakes a dormant enemy whenever Taz
+# is within 3000 units AND sub+0x300 is set (0x001633CC), copying its position
+# back from the leash centre. Without that write, a keeper that did shrink and
+# reparent correctly would simply get up again at its post.
+#
+# WHY EVERY MISS WAS IN THE SAME PLACE. taz_despawn.py sampled 0x200 bytes of
+# each object. E_ALIVE is at 0x300, E_READY at 0x304 and the shrink request at
+# 0x310. Every field the recipe was built from was inside that window and
+# every field that mattered was outside it -- and the note above this one
+# called the result "the vanish frame, copied out whole" for three sessions.
+# Both windows are 0x400 now. A recording is only evidence about the bytes it
+# covered.
 
 # The last two are the "both" variant of taz_despawn.py, measured on four
 # keepers in Zooney Tunes: write to gone in 0.20s every time, which is the
@@ -1536,11 +1772,15 @@ class CatcherJudge:
     def note_despawn(self, ptr, now=None):
         """We removed this keeper ourselves.
 
-        Only despawn_targets reads this now. It used to matter to the judge as
-        well, because our despawn drops TOTAL_ENEMY_COUNT exactly as a
-        takedown does and the drop had to be swallowed. E_ALIVE is not fooled:
-        DESPAWN_RECIPE writes the vanish directly and never routes through the
-        state-6 handler, so a keeper we sent away still reads alive.
+        Read by despawn_targets, so a keeper is only sent away once, and by
+        the judge, which must not credit anything for a keeper on this list.
+
+        THAT SECOND READER IS NEW, and this docstring used to say the opposite
+        -- "E_ALIVE is not fooled ... a keeper we sent away still reads alive".
+        That was true of the 1.2.0 recipe and is the reason the 1.2.0 recipe
+        left an invisible wall. The recipe now clears E_ALIVE itself, which is
+        exactly the transition path 1 credits on, so the judge has to be told
+        which of those transitions are its own doing.
         """
         self.despawned.add(ptr)
 
@@ -1734,6 +1974,41 @@ class CatcherJudge:
                     self.why.append("%08X first seen, position unreadable"
                                     % ptr)
 
+            if ptr in self.despawned:
+                # WE CLEARED THIS ONE'S E_ALIVE, NOT THE PLAYER.
+                #
+                # DESPAWN_RECIPE writes sub+0x300 to 0 now, because without it
+                # the keeper wakes back up as an invisible wall at its post.
+                # That write has the exact shape the judge credits on -- the
+                # bit going from set to clear -- so without this the client
+                # would book a takedown for every keeper it sent away.
+                #
+                # It could only ever be a takedown that was already banked
+                # (nothing else is offered for despawn), so the check itself
+                # was safe. What was not safe is the sentence that comes with
+                # it: "a takedown was credited to catcher N, which is already
+                # checked... this keeper is being matched to the wrong post",
+                # told to the player, once per despawned keeper, wrongly.
+                #
+                # AFTER the identity block above, not before it, and that
+                # is deliberate rather than incidental: this guard skips
+                # everything below it, so above the block it would leave a
+                # keeper sent away before it was ever matched with no
+                # `post_of` entry -- and an empty `post_of` is the exact
+                # condition _check_nothing_matched accuses taz_catchers.json
+                # over. Nothing the client does today reaches that (_despawn
+                # runs after poll, and despawn_targets needs a home poll would
+                # have matched on the same tick), so taz_catcher_test checks
+                # the ORDER in this source rather than pretending to a
+                # behaviour test that would pass either way.
+                #
+                # The last value read still goes in `alive` so the record of
+                # what was seen stays true; nothing downstream of it runs.
+                self.alive[ptr] = k.get("alive")
+                self.why.append("%08X we sent this one away -- its bit is "
+                                "clear because we cleared it" % ptr)
+                continue
+
             alive = k.get("alive")
 
             # CORROBORATION, kept as two separate facts because they answer
@@ -1857,6 +2132,14 @@ class CatcherJudge:
         """Book a takedown for the keeper at `ptr`, once."""
         if ptr in self.credited_ptrs:
             return
+        if ptr in self.despawned:
+            # Belt and braces behind the guard in poll. A keeper we sent away
+            # cannot credit anything by any route: its check was banked before
+            # we touched it, and every signal it gives off afterwards is one
+            # we wrote ourselves.
+            self.why.append("%08X we sent this one away -- not a takedown"
+                            % ptr)
+            return
         idx = self.post_of.get(ptr)
         if idx is None:
             # Both the leash read and the position read failed, so the keeper
@@ -1909,6 +2192,21 @@ class CatcherJudge:
         for k in keepers or ():
             ptr = k["ptr"]
             if ptr in self.despawned or k.get("defeated"):
+                continue
+            if not k.get("active"):
+                # ONLY WHILE IT IS IN THE ACTIVE GROUP.
+                #
+                # State 14 has to be DRIVEN -- case 14 shrinks the object a
+                # frame at a time and only removes it once the scale reaches
+                # zero -- so it is worth nothing to a keeper whose update is
+                # not running. Every route the game itself takes into that
+                # state starts from an active enemy, which is the idiom this
+                # copies.
+                #
+                # It costs nothing to wait. A dormant keeper is one Taz is
+                # more than 3000 units away from, and it goes active long
+                # before he can reach its post; the client polls ten times a
+                # second and sends it away on the first tick it can.
                 continue
             home = self.homes.get(ptr) or k.get("pos")
             if home is None:
@@ -2076,7 +2374,7 @@ GATE_TEXT = {
 # and set the real capacity here. Fitting alternatives at 10 or fewer:
 # "AP RANDO", "Archi Rando", "AP MODE".
 # Bumped each release; the version line is rebuilt from it.
-AP_VERSION = "1.1.1"
+AP_VERSION = "1.2.0"
 VERSION_LINE = f"Taz Wanted Archipelago Version {AP_VERSION}"
 
 # Each boss door shows a line of advice once its level is unlocked. In Open
@@ -2906,6 +3204,21 @@ class Game:
         self._phantom_level = None
         self._spoofed = False
         self._true_sandwiches = {}
+        # --- Sandwich Checks Unlock -------------------------------------
+        # The levels whose sandwiches this seed has not handed over yet. Set
+        # by the client every tick from what the server has sent; empty on a
+        # start_unlocked seed, which is why nothing below this line runs at
+        # all for one.
+        self.sandwich_locked = set()
+        # {level: the count that was there before we lied about it}. A level
+        # is IN this dict exactly while DESPAWN_COUNT is sitting in its save
+        # block, so it is both the record of what to put back and the answer
+        # to "is this level's count ours right now?".
+        self._lock_wrote = {}
+        # {level: when it started running}, for the hold.
+        self._lock_since = {}
+        # One repair per save file, for a count a crashed session left behind.
+        self._lock_swept = None
         # Where Taz last was while the game was actually running. This is what
         # a load is judged by -- see sandwich_tick -- so it must exist from the
         # first tick even if that tick lands mid-load.
@@ -2936,6 +3249,9 @@ class Game:
         # Zero means neither is armed.
         self._coaster_left = 0.0
         self._coaster_until = 0.0
+        # The same shape as _coaster_until, for the shopping cart. See
+        # RIDING_STATES.
+        self._riding_until = 0.0
         self._transform_left = 0.0
         self._last_state_obj = None
         self._net_at = 0.0
@@ -3157,6 +3473,28 @@ class Game:
             if addr is None:
                 continue
             if t == "sandwich":
+                # A LOCKED LEVEL SENDS NOTHING. Not "reads carefully" -- sends
+                # nothing at all, whatever either field says.
+                #
+                # This is the guard that makes the despawn safe, and it is
+                # deliberately not an argument about numbers. The lie we write
+                # is 100, and true_sandwiches happens to see through exactly
+                # that value; a guard resting on that would be resting on a
+                # coincidence between two functions. The reason no sandwich
+                # check in a locked level can be genuine is much simpler and
+                # cannot stop being true: there were no sandwiches in the
+                # level to pick up.
+                #
+                # It is also what would have contained the OTHER outcome. The
+                # measurement over DESPAWN_COUNT says 'destroycollect' leaves
+                # the record at +0x004 alone, so a despawned level does not
+                # read as collected and this line never has to fire for that
+                # reason. Keeping it is not belt and braces for a risk that
+                # went away: it is the line that means the answer to "can a
+                # locked level send a check" does not depend on that reading
+                # staying true on somebody else's build.
+                if loc["level"] in self.sandwich_locked:
+                    continue
                 if sandwiches(loc["level"]) >= loc["threshold"]:
                     out.add(loc["id"])
             elif loc["rule"] == "at_least":
@@ -3954,7 +4292,15 @@ class Game:
                     else SPOOF_COUNT if lid in granted_bonus
                     else min(true, SANDWICH_GOAL - 1))
             if self._w32(T.level_block(lid, f) + T.L_SANDWICHES, want):
-                out.append(f"{D.LEVEL_NAME[lid]} sandwiches -> {want}")
+                # THE LOG, NOT THE CLIENT. What a level's count was just set
+                # to is a sentence about this code's own bookkeeping, not
+                # about anything the player did or can act on -- and with
+                # Sandwich Checks Unlock in play it is several lines every
+                # time they walk through a door. Same move the catcher
+                # diagnostics made in client.py, for the same reason: logs/
+                # keeps every one of them, timestamped, and they read far
+                # better there with the trace between them.
+                _diag.debug("sandwich: %s -> %d", D.LEVEL_NAME[lid], want)
         self._spoofed = True
         return out
 
@@ -3995,6 +4341,183 @@ class Game:
             if self._u32(a) < starting:
                 self._w32(a, starting)
                 self._true_sandwiches[lid] = starting
+
+    # ------------------------------------------------------ sandwich locks
+
+    def _w32_lock(self, lid, f):
+        """Put DESPAWN_COUNT in `lid`'s count, remembering what was there.
+
+        THE ONLY PLACE THIS NUMBER IS EVER WRITTEN. Everywhere else in this
+        file goes out of its way not to write it -- see the note over
+        SPOOF_COUNT -- so the one place that does had better be findable, and
+        had better record what it overwrote.
+
+        The truth is read BEFORE the lie and kept, rather than re-derived
+        afterwards. true_sandwiches would in fact survive the lie (a count of
+        exactly 100 is one of the two cases where it prefers the bitmap), but
+        that is a property of a function this one does not own, and leaning on
+        it would mean the repair below is only correct by coincidence.
+
+        RE-ASSERTED EVERY TICK, and the first version of this was not. It
+        wrote once and remembered that it had, which reads as an optimisation
+        and is actually a bug: sandwich_tick runs first and writes the TRUE
+        count into the level being entered on every single tick of the load,
+        because a level holding exactly 100 is the thing it exists to
+        prevent. So the lock wrote 100 once, the spoof put 0 back a tenth of
+        a second later, and the level loaded full. Only the first call records
+        what was there; every call insists on the value.
+        """
+        if lid not in self._lock_wrote:
+            self._lock_wrote[lid] = self.true_sandwiches(lid, f)
+        self._w32(T.level_block(lid, f) + T.L_SANDWICHES, DESPAWN_COUNT)
+
+    def _unlock_count(self, lid, f):
+        """Put back what `lid` really has, if we lied about it."""
+        if lid not in self._lock_wrote:
+            return []
+        true = self._lock_wrote.pop(lid)
+        if true is None:
+            true = self.true_sandwiches(lid, f)
+        self._true_sandwiches[lid] = true
+        self._w32(T.level_block(lid, f) + T.L_SANDWICHES, true)
+        _diag.debug("sandwich lock: %s released -> %d",
+                    D.LEVEL_NAME[lid], true)
+        # Returns a list so every caller can keep saying `out +=`, and it is
+        # always empty: see the note in _write_hub about which stream this
+        # belongs in.
+        return []
+
+    def sandwich_lock_tick(self, locked):
+        """Keep the sandwiches out of every level in `locked`.
+
+        The whole feature, in one place. `locked` is level ids, and on a
+        start_unlocked seed it is empty and this does nothing but the one-off
+        repair at the top.
+
+        WHY IT IS SAFE TO WRITE 100 HERE AND NOWHERE ELSE
+
+        The count is read by two pieces of the game and they want opposite
+        things (see sandwich_tick for both, measured):
+
+          0x0021C9EC   a hub builds a bonus game portal for a level whose
+                       count reads AT LEAST 100, while the hub is loading.
+          0x0024A6DC   a RUNNING level whose count reads EXACTLY 100 destroys
+                       every sandwich object in itself, every frame.
+
+        This wants the second and must not trigger the first, so it writes
+        100 only where it cannot reach a portal decision:
+
+          * during a load OUT OF A HUB, into that hub's own three levels.
+            Those are the only levels this trip can walk into, and the hub
+            being loaded TO builds portals for a different three.
+          * while the locked level is actually running, which is after every
+            portal in the world has already been built.
+
+        A load out of a level, a boss or a bonus game is heading for a hub,
+        so nothing can be entered and nothing is written. That is the same
+        reasoning _write_hub uses about `true_for`, pointed the other way.
+
+        WHY THE PLAYER MAY SEE THE SANDWICHES FOR AN INSTANT
+
+        Only if the client did not get to pre-write during the load -- a
+        connection made mid-load, or a first entry from the title screen. The
+        running hold catches it a moment later. Everywhere else the level is
+        already at 100 before its first frame, so they are gone before there
+        is anything to see.
+        """
+        f = self.save_file
+        out = []
+
+        # A session that ended while a level was held left 100 in the save.
+        # Harmless to the player -- true_sandwiches prefers the bitmap over a
+        # count of exactly 100, so no progress was lost -- but the level
+        # entrance shows a number nobody earned, and the next hub to load
+        # would build it a portal it was never granted. Put every level right
+        # once per file, INCLUDING Tazland: it is skipped by _write_true for
+        # having no bonus game, and it has a hundred sandwiches like the rest.
+        if self._lock_swept != f:
+            self._lock_swept = f
+            for lid in D.LEVEL_ORDER:
+                a = T.level_block(lid, f) + T.L_SANDWICHES
+                if self._u32(a) == DESPAWN_COUNT and lid not in locked:
+                    true = self.true_sandwiches(lid, f)
+                    self._true_sandwiches[lid] = true
+                    if self._w32(a, true):
+                        _diag.debug("sandwich lock: %s was left at %d by an "
+                                    "earlier session -> %d",
+                                    D.LEVEL_NAME[lid], DESPAWN_COUNT, true)
+
+        # Anything that has come UNLOCKED gets the truth back at once,
+        # wherever Taz is. The sandwiches do not come back until the level is
+        # loaded again -- that is the game's doing, not ours, and it is what
+        # the "leave the level and come back" message is about.
+        for lid in list(self._lock_wrote):
+            if lid not in locked:
+                out += self._unlock_count(lid, f)
+
+        if not locked:
+            self._lock_since.clear()
+            return out
+
+        gs = self.game_state()
+        lid = self.level_id()
+
+        if gs == T.STATE_ACTIVE and lid in D.LEVEL_ORDER:
+            if lid in locked:
+                since = self._lock_since.setdefault(lid, time.time())
+                if time.time() - since < LOCK_HOLD_SECONDS:
+                    # EVERY tick of the hold, not just the first. sandwich_tick
+                    # runs ahead of this and writes the true count into the
+                    # level Taz is standing in on every one of them -- that is
+                    # the one write it says is never skipped -- so a lock that
+                    # only wrote once lost the field a tenth of a second later
+                    # and the level kept its sandwiches.
+                    self._w32_lock(lid, f)
+                else:
+                    # Long enough. The destroyer has had sixty frames and the
+                    # level is empty; give the count back so the entrance
+                    # tells the truth and nothing downstream sees our number.
+                    out += self._unlock_count(lid, f)
+            else:
+                self._lock_since.pop(lid, None)
+            return out
+
+        # Not in a level: the hold is over wherever it was, and the next
+        # entry starts a fresh one.
+        self._lock_since.clear()
+
+        if gs in LOAD_STATES:
+            # What this trip could possibly put Taz inside. Everything else
+            # gets released, because a 100 in a level's block while a hub is
+            # loading is a bonus game portal the player was never granted.
+            src = self._last_active_lid
+            reach = set()
+            if src in HUBS:
+                # Out of a hub: its own three levels, or another hub. The hub
+                # being loaded TO builds portals for a different three, so
+                # these are safe to hold.
+                reach |= set(D.HUB_LEVELS.get(src, ()))
+            # Tazland, always. It is its own hub -- HUB_OF[18] is 18 -- so
+            # there is no trip out of somewhere else that names it, and this
+            # cannot work out when it is being entered. It does not have to:
+            # Tazland is the one level in the game with NO bonus game, so no
+            # hub anywhere reads its count to decide a portal and a 100 in it
+            # can mislead nothing. Leaving it out is what let the one level
+            # this cannot predict be the one level that loaded full.
+            reach |= set(D.NO_BONUS)
+            for dest in reach:
+                if dest in locked:
+                    self._w32_lock(dest, f)
+            for held in list(self._lock_wrote):
+                if held not in reach:
+                    out += self._unlock_count(held, f)
+        elif gs == T.STATE_ACTIVE:
+            # Standing in a hub. Every portal decision is made by now, but the
+            # NEXT one is not, so nothing of ours may still be sitting in a
+            # count field.
+            for held in list(self._lock_wrote):
+                out += self._unlock_count(held, f)
+        return out
 
     # ---------------------------------------------------------- boss deaths
 
@@ -4720,6 +5243,26 @@ class Game:
             return True
         return time.time() < self._coaster_until
 
+    def riding(self):
+        """Is Taz on a vehicle -- the shopping cart -- or just off one?
+
+        Deliberately the same shape as on_coaster rather than folded into it.
+        They are different states found at different times, and the minecart
+        carries a dismount table and a death verdict that the cart has no need
+        of. One `or` between them would drag all of that into a question that
+        is one state comparison.
+
+        The deadline is kept fresh by death_tick, which runs on every poll --
+        NOT by this. Arming it only here would not work, for the reason spelled
+        out over on_coaster: the client calls grant_effect only when something
+        is waiting, so a ride with an empty queue would arm nothing and an item
+        arriving a moment after the cart stopped would land mid-flight.
+        """
+        if self.taz_state() == VEHICLE_STATE:
+            self._riding_until = time.time() + RIDING_GRACE
+            return True
+        return time.time() < self._riding_until
+
     def effects_blocked(self):
         """Why an incoming filler or trap must not start right now, or None.
 
@@ -4728,8 +5271,13 @@ class Game:
         """
         if self.on_coaster():
             return "on a rollercoaster"
-        if self.taz_state() in TRANSFORMED:
+        if self.riding():
+            return "on a vehicle"
+        st = self.taz_state()
+        if st in TRANSFORMED:
             return "a mouse or a ball"
+        if st in MID_MOVE_STATES:
+            return "sliding or in mid-air"
         return None
 
     def _quiet_bounty(self):
@@ -5667,11 +6215,16 @@ class Game:
                 if not mem.valid_ptr(sub):
                     continue
                 base = {"obj": ptr, "sub": sub}
+                # BEFORE the writes, not after. The judge reads this list to
+                # know which cleared E_ALIVE bits are its own, and one of the
+                # writes below is that bit. A write that throws half way
+                # through would otherwise leave a keeper whose bit we cleared
+                # and whose pointer the judge has never heard of.
+                self._catchers.note_despawn(ptr)
                 for where, off, op, value in DESPAWN_RECIPE:
                     a = base[where] + off
                     mem.write_u32(a, (mem.read_u32(a) | value)
                                   if op == "|" else value)
-                self._catchers.note_despawn(ptr)
             except Exception:
                 pass
 
@@ -6007,6 +6560,9 @@ class Game:
         # it is where the effect-hold deadline is kept alive. See on_coaster.
         if st == COASTER_STATE:
             self._coaster_until = time.time() + COASTER_GRACE
+        # And the shopping cart's, for the same reason and in the same place.
+        if st == VEHICLE_STATE:
+            self._riding_until = time.time() + RIDING_GRACE
         if prev == COASTER_STATE and st != COASTER_STATE:
             self._coaster_left = time.time()
         if self._coaster_left:

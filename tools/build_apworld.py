@@ -24,6 +24,7 @@ So this asserts all three on the way out, and `verify` will check any
 
 import argparse
 import json
+import re
 import os
 import sys
 import zipfile
@@ -88,6 +89,20 @@ def check(path, expect_version=None):
             ok(version == expect_version,
                f"the version inside matches the source ({expect_version})",
                version)
+
+        # AP_VERSION AND world_version HAVE TO AGREE, and nothing made them
+        # until 1.2.0 -- the handoff has said this file cross-checks them
+        # since session 21 and it did not. What the two are for is different
+        # enough that they drift quietly: world_version is what Archipelago
+        # reads off the apworld, and AP_VERSION is what gets written into the
+        # ELF and printed on the main menu. So the failure looks like a
+        # player reporting the old version on a new build, with a correct
+        # apworld sitting underneath it and nothing to blame.
+        src = z.read(f"{PACKAGE}/game.py").decode("utf-8", "replace")
+        m = re.search(r'^AP_VERSION\s*=\s*"([^"]+)"', src, re.M)
+        ok(m is not None and m.group(1) == version,
+           f"game.py's AP_VERSION agrees with world_version ({version})",
+           f"game.py says {m.group(1)!r}" if m else "no AP_VERSION found")
 
         # A world with no client is a world nobody can play. `costume_data`
         # replaced `costume_inject` on this list in session 26: the injector

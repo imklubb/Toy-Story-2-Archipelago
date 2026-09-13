@@ -38,6 +38,33 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("Client")
 
+
+def say_red(ctx, text: str) -> None:
+    """Put a line in the client log in red.
+
+    logger.error does NOT do this. The client escapes markup in ordinary logger
+    calls, so a level only decides the prefix and the file log -- Kivy colour
+    tags in the message are shown literally or stripped. What the client DOES
+    colour is print_json, which is the same path the server's own messages use,
+    so a warning goes through there as one coloured part per line.
+
+    Falls back to the logger if that path is unavailable, because a warning that
+    does not appear at all is far worse than one that is not red.
+
+    (Borrowed from the Taz: Wanted client's _say_red, which learned this first.)
+    """
+    try:
+        parts = []
+        for i, chunk in enumerate(text.split("\n")):
+            if i:
+                parts.append({"text": "\n"})
+            parts.append({"type": "color", "color": "red", "text": chunk})
+        ctx.on_print_json({"data": parts})
+        return
+    except Exception:
+        pass
+    logger.error(text)
+
 # ============================================================
 # GAME IDENTITY
 # ============================================================
@@ -137,6 +164,115 @@ HAMM_LOC_BY_LEVEL = {
     14: "Tarmac Trouble - Hamm's 50 Coins Token",
 }
 
+# ── HAMM'S SHOP (Hamm Checks == Shopsanity) ─────────────────────────────────
+# Generation rolls every price and the client publishes them; the Lua renders
+# what it is given and reports purchases back. Nothing about the shop is decided
+# at runtime, because prices have to be identical on every reconnect AND
+# identical to what AP's logic believed when it placed the items.
+#
+# Two masks, not one. SHOP_BOUGHT is the Lua's (purchases made this session, so
+# the check sends immediately); SHOP_SOLD is ours (from checked_locations, so it
+# survives a reconnect). If they shared a byte, our authoritative rewrite would
+# erase a purchase in the window before the server confirmed it — the same
+# mistake the hint mask/seed split already exists to avoid.
+SHOP_MODE_ADDR                  = (0x1FE8AA, 1, "MainRAM")   # 0xB0 + mode
+SHOP_ITEMS_ADDR                 = (0x1FE8AB, 1, "MainRAM")   # slots per level
+# free: 0x1FE8AC - 0x1FE8AE  (was the shop refusal channel, removed in 2.3.0 --
+#   with threshold prices and automatic claiming there is nothing to refuse)
+# The level-lock failsafe, lua -> client. A sequence byte, so being thrown out of
+# the same level twice reads as two ejects rather than one.
+EJECT_SEQ_ADDR                  = (0x1FE952, 1, "MainRAM")
+# The level RESULT byte. 5 is the game's own "the player wants to leave", safe in
+# every level type; the Lua writes the same value for the same reason.
+LEVEL_RESULT_ADDR               = (0x0A136E, 1, "MainRAM")
+EJECT_LVL_ADDR                  = (0x1FE953, 1, "MainRAM")
+
+# Said to a player the connector has just thrown out of a level they had not
+# unlocked. The first line is the one that matters; the rest is an old copypasta
+# Caleb wanted in, and getting here at all takes deliberate effort.
+# What to call a level when throwing someone out of it. Only differs from the AP
+# location naming where the in-game name is the one the player would recognise.
+EJECT_LEVEL_NAMES = {15: "Final Showdown"}
+
+# Ticks the same locked level must be seen before the client acts on it. The
+# unlock bytes sit in shared memory the game corrupts during a load, so a single
+# bad read must not throw anyone out of a level they own.
+LEVEL_LOCK_CONFIRM_TICKS = 3
+
+# ...and ticks before it tries AGAIN on the same visit. The write should take the
+# first time; this is only so a write that landed on a frame the game ignored is
+# retried instead of the byte being hammered every tick for as long as the player
+# stands there. The message is said once per visit either way.
+LEVEL_LOCK_RETRY_TICKS = 60
+
+# Ticks after a (re)connection before the client will eject anybody. The unlock
+# mask is derived from received items, and on the very first watcher ticks the
+# item sync may not have arrived -- which in LINEAR mode reads as "area 0", a mask
+# that is both wrong and perfectly stable. Holding a check back during that window
+# costs nothing (it is re-offered); ejecting costs the player their level.
+LEVEL_LOCK_SETTLE_TICKS = 180
+
+# Buzz's position. Writing the exit value while the level is still loading does
+# nothing at all -- the game is not yet in a state that can honour it -- so the
+# client waits for Buzz to actually move, the same thing the Lua's buzz_moved
+# does. Two bytes, read together with the level id.
+BUZZ_X_ADDR = (0x0B2188, 1, "MainRAM")
+BUZZ_Y_ADDR = (0x0B2189, 1, "MainRAM")
+# Ticks on which Buzz's position CHANGED before we call it real movement. More
+# than one, because these bytes hold garbage during a load and can flicker.
+LEVEL_LOCK_MOVE_TICKS = 4
+
+EJECT_SERMON = (
+    "You cheated not only the game, but yourself.",
+    "You didn't grow.",
+    "You didn't improve.",
+    "You took a shortcut and gained nothing.",
+    "You experienced a hollow victory. Nothing was risked and nothing was gained.",
+    "It's sad you don't know the difference.",
+)
+# Why the Lua refused a purchase, packed into the high nibble of the slot byte.
+SHOP_HINT_LVL_ADDR              = (0x1FE8AF, 1, "MainRAM")   # lua -> client
+SHOP_WALLET_BASE                = 0x1FE8B0   # 10 bytes, coins collected/level
+SHOP_PRICES_BASE                = 0x1FE8BC   # 100 bytes, [li*10 + slot-1]
+SHOP_BOUGHT_BASE                = 0x1FE920   # 20 bytes, u16 LE per level index
+SHOP_SOLD_BASE                  = 0x1FE934   # 20 bytes, u16 LE per level index
+SHOP_NAME_LVL_ADDR              = (0x1FEB20, 1, "MainRAM")   # level the names describe
+SHOP_NAMES_BASE                 = 0x1FEB21   # 6 x 36 bytes, NUL padded
+SHOP_NAME_W                     = 36
+# The item name gets a whole 36-column line to itself, so a recipient's name has
+# to be capped or a long one would eat the item it is attached to. Eight
+# characters is enough to tell WHO it is for, which is all that line needs to do
+# -- the item is the part the player is deciding on.
+SHOP_PLAYER_W                   = 8
+# What a slot says when the seed has Hamm's hints turned off. The item's AP
+# classification flags, and nothing else -- enough to judge whether a slot is
+# worth saving for, not enough to know what it is.
+#
+# A TRAP deliberately reads as progression. That is the whole point of turning
+# hints off: without it, "filler item" and "trap" would be distinguishable by
+# omission and every trap in the shop would be ignored.
+SHOP_CLASS_PROGRESSION          = "progressive item"
+SHOP_CLASS_USEFUL               = "useful item"
+SHOP_CLASS_FILLER               = "filler item"
+
+
+def shop_class_name(flags: int) -> str:
+    """The generic label for an item, from AP's NetworkItem.flags bitfield."""
+    if flags & 0b100:        # trap -- lies, on purpose
+        return SHOP_CLASS_PROGRESSION
+    if flags & 0b001:        # progression
+        return SHOP_CLASS_PROGRESSION
+    if flags & 0b010:        # useful
+        return SHOP_CLASS_USEFUL
+    return SHOP_CLASS_FILLER
+COIN_TOTAL_BASE                 = 0x1FE948   # 10 bytes, AP coin total/level
+# Six, because six is what a dialog box holds: two header lines plus six slots
+# at two lines each is exactly the fourteen lines that render. It also keeps the
+# shop on shoulder and face buttons only, so no direction is ever a purchase.
+# SHOP_PRICES_BASE keeps its old 100-byte reservation even though only 60 are
+# used now, so nothing after it had to move.
+SHOP_MAX_SLOTS                  = 6
+
 # Token checks collected, one byte per hover_id (7-21). Bits: 1=Hamm's 50 Coins,
 # 2=Missing Toys, 4=Race, 8=Hidden, 16=Boss. Lua writes, client reads.
 SHARED_TOKENS_COLLECTED = {
@@ -187,8 +323,10 @@ FEED_CYCLE_ADDR                 = (0x1FE970, 1, "MainRAM")
 # overwrote the top half of that pointer 60 times a second, which is what froze
 # the game on the Level Select. See the HEALTH BEACON block in ts2.lua.
 # ── WHERE THE SHARED MAP LIVES ──────────────────────────────────────────────
-# The connector's scratch RAM is at 0x1FE8A0-0x1FEB16. It was at 0x1FF8A0-0x1FFB16
-# until 2.2.0; the whole block moved DOWN BY 0x1000 -- one hex digit, so every
+# The connector's scratch RAM is at 0x1FE8A0-0x1FEC7F. It was at 0x1FF8A0-0x1FFB16
+# until 2.2.0, and ran only to 0x1FEB16 until 2.3.0 grew it upward by 361 bytes
+# for Hamm's Shop item-name buffer (see the ts2.lua note -- that extension is
+# inside the margin the probe measured but has NOT had a probe run of its own); the whole block moved DOWN BY 0x1000 -- one hex digit, so every
 # relative offset, table stride and adjacent-byte assumption still holds exactly.
 #
 # It moved because the old block was not ours. shared_probe.lua, run with ts2.lua
@@ -229,8 +367,8 @@ LUA_BEACON_MAGIC                = b"TS2\xA5"
 LUA_BEACON_BEAT, LUA_BEACON_ERR = 4, 5
 LUA_BEACON_VER                  = 6             # major, minor, patch
 
-# ── environment checks (2.2.0) ──────────────────────────────────────────────
-EXPECTED_LUA_VERSION            = (2, 2, 0)     # must match TS2_VERSION in ts2.lua
+# ── environment checks (2.3.0) ──────────────────────────────────────────────
+EXPECTED_LUA_VERSION            = (2, 3, 0)     # must match TS2_VERSION in ts2.lua
 MIN_AP_VERSION                  = (0, 6, 4)     # must match archipelago.json
 
 # Disc check. Every address ts2.lua patches is revision-specific, so on the wrong
@@ -452,6 +590,42 @@ LEVEL_UNLOCK_BITS = {
     "Tarmac Trouble Unlock":        (20, True),
     "Final Showdown Unlock":        (21, True),
 }
+
+# Level name -> hover id, derived from the unlock items so the two can never
+# disagree. AP location names use "Prospector Showdown" where the unlock item is
+# "Final Showdown Unlock", which is the one name that has to be spelled out.
+LEVEL_NAME_TO_HOVER = {n[:-len(" Unlock")]: h for n, (h, _) in LEVEL_UNLOCK_BITS.items()}
+LEVEL_NAME_TO_HOVER["Prospector Showdown"] = 21
+
+# LINEAR-mode unlock derivation, mirroring the Lua's compute_linear_unlocks /
+# apply_linear_area exactly (ts2.lua AREA_LEVELS / AREA_UNLOCKED / BOSS_GATE).
+# Kept here because in linear mode the Lua OWNS the unlock bitmask in RAM -- and a
+# player who reloads the Lua while standing inside a level leaves that mask at 0
+# until they walk back to the map, which is precisely the window the failsafes
+# exist to cover. Tickets and tokens are both counted from items_received, so this
+# derivation cannot be reached by walking somewhere the game should not allow.
+LINEAR_AREA_UNLOCKED = {
+    0: (7, 8),
+    1: (7, 8, 10, 11),
+    2: (7, 8, 10, 11, 13, 14),
+    3: (7, 8, 10, 11, 13, 14, 16, 17),
+    4: (7, 8, 10, 11, 13, 14, 16, 17, 19, 20),
+}
+# Bosses already beaten in an earlier area stay enterable ("special" in the Lua).
+LINEAR_AREA_SPECIAL = {0: (), 1: (9,), 2: (), 3: (), 4: ()}
+# Bosses the area offers, each still gated on its own token requirement.
+LINEAR_AREA_BOSS = {
+    0: (9,), 1: (12,), 2: (9, 12, 15), 3: (9, 12, 15, 18), 4: (9, 12, 15, 18),
+}
+# Boss hover -> the slot_data key holding its token gate.
+LINEAR_BOSS_GATE_KEY = {
+    9:  "bombs_away_token_gate",
+    12: "slime_time_token_gate",
+    15: "toy_barn_encounter_token_gate",
+    18: "evil_emperor_zurg_token_gate",
+    21: "linear_final_showdown_token_gate",
+}
+
 
 # Gadget item -> shared address
 GADGET_ITEM_TO_ADDR = {
@@ -934,6 +1108,15 @@ class ToyStory2Client(BizHawkClient):
         self._coins_loaded: bool = True      # gate (set False on connect if bundled)
         self._coins_dirty: bool = False      # a datastorage Set is pending
         self._coins_key: Optional[str] = None
+        # Levels whose shop stock has already been hinted this connection.
+        self._shop_hinted: set = set()
+        # Last values written to the Lua, so an unchanged sold mask or name page
+        # is not re-sent 60 times a second. The name page in particular is 260
+        # bytes and only changes when the player walks into a different level.
+        self._shop_sold_last: Optional[list] = None
+        self._shop_names_last: Optional[tuple] = None
+        self._shop_reported: bool = False
+        self._shop_error_logged: bool = False
         # ── Lua health beacon (see _check_lua_health) ──
         self._env_checked: bool = False
         self._env_fail_streak: int = 0
@@ -987,6 +1170,28 @@ class ToyStory2Client(BizHawkClient):
         except Exception as e:
             logger.error(f"[TS2] failed to build coin bundle map: {e}")
 
+        # Hamm's Shop slots. These are NOT in LOCATION_TABLE -- like the coin
+        # bundles, they are registered directly into the world's
+        # location_name_to_id -- so without this block every shop lookup here
+        # silently returned None. That is quiet and total: no item names on the
+        # page, no hints, no sold state, and purchases that never send a check.
+        #
+        # Imported rather than recomputed, so the name format and the ID stride
+        # cannot drift away from the apworld the way a hand-copied scheme would.
+        try:
+            from .locations import SHOP_MAX_STOCK, shop_location_name, shop_location_id
+            coin_levels = [
+                "Andy's House", "Andy's Neighborhood", "Construction Yard",
+                "Alleys and Gullies", "Al's Toy Barn", "Al's Space Land",
+                "Elevator Hop", "Al's Penthouse", "Airport Infiltration",
+                "Tarmac Trouble",
+            ]
+            for li, level in enumerate(coin_levels):
+                for slot in range(1, SHOP_MAX_STOCK + 1):
+                    name_to_id[shop_location_name(level, slot)] = shop_location_id(li, slot)
+        except Exception as e:
+            logger.error(f"[TS2] failed to build Hamm's Shop map: {e}")
+
         self._loc_name_to_id = name_to_id
         return self._loc_name_to_id
 
@@ -1034,6 +1239,23 @@ class ToyStory2Client(BizHawkClient):
             self._level_stable_ticks = 0
             self._last_pub_tab = None
             self._coin_level_cur = -1
+            # A reconnect re-hints on the next talk. AP treats a hint for an
+            # already-hinted location as a no-op, so this costs nothing beyond
+            # one scout and keeps the hints correct if the player switched seeds.
+            self._shop_hinted = set()
+            self._shop_sold_last = None
+            self._shop_names_last = None
+            self._shop_reported = False
+            self._goal_refused = False
+            self._eject_seen = None
+            self._eject_said_for = None
+            self._lock_level, self._lock_ticks, self._lock_fired = None, 0, 0
+            self._lock_xy, self._lock_moves = None, 0
+            self._unlock_mask = None
+            self._unlock_streak = 0
+            self._unlock_ticks = 0
+            self._lock_block_logged = False
+            self._shop_error_logged = False
             self._coin_ticks_in_level = 0
             self._coin_seen_alive = set()
             self._coin_dead_streak = {}
@@ -1056,7 +1278,15 @@ class ToyStory2Client(BizHawkClient):
             self._coins_key = None
             _cs  = self.slot_data.get("coinsanity", 0)
             _bsz = self.slot_data.get("coinsanity_checks_bundle_size", 0)
-            if _cs and _bsz != 1 and args.get("slot"):
+            # Wallet mode needs the key just as much as a bundled Coinsanity
+            # seed does — more, in fact. With Coinsanity on, "how many coins do
+            # you have" is derived from the Coin Bundle items the server sent, so
+            # it survives anything. With it off there are no coin locations and
+            # no coin items, so DataStorage is the ONLY record that a coin was
+            # ever picked up: without it a reconnect either wipes the player's
+            # savings or reopens the level to be farmed again.
+            _wallet = (self.slot_data.get("coin_wallet", 1) and not _cs)
+            if args.get("slot") and (_wallet or (_cs and _bsz != 1)):
                 # Loaded via a Get issued from the connect-restore path in
                 # game_watcher (async + guaranteed post-connect, and re-issued on
                 # every reconnect since restored_from_server resets here).
@@ -1201,7 +1431,9 @@ class ToyStory2Client(BizHawkClient):
                 await self._handle_death_link(ctx)
 
             # Check goal completion
+            await self._refresh_unlocks(ctx)
             await self._check_goal(ctx)
+            await self._check_level_lock(ctx)
 
             # On-screen item feed
             await self._update_item_feed(ctx)
@@ -1220,8 +1452,10 @@ class ToyStory2Client(BizHawkClient):
           * Archipelago is older than this world supports
           * the disc is the wrong revision (the REV 1 pressing is the usual one)
 
-        Everything here is reported with logger.error so it renders red in the
+        Everything here goes through say_red so it actually renders red in the
         client, and each problem is stated with the fix in the same sentence.
+        (It used to use logger.error and claim the same thing -- but the level
+        never coloured anything; only print_json does. See say_red.)
         """
         problems = []
 
@@ -1268,7 +1502,7 @@ class ToyStory2Client(BizHawkClient):
         if problems and not self._env_ver_reported:
             self._env_ver_reported = True
             for p in problems:
-                logger.error("[TS2] " + p)
+                say_red(ctx, "[TS2] " + p)
 
         # 3. disc revision -----------------------------------------------------
         disc_problems = []
@@ -1307,9 +1541,9 @@ class ToyStory2Client(BizHawkClient):
         # Version problems were already printed above; print whatever the disc
         # probe added, then one closing line if anything at all was wrong.
         for p in disc_problems:
-            logger.error("[TS2] " + p)
+            say_red(ctx, "[TS2] " + p)
         if problems or disc_problems:
-            logger.error("[TS2] Fix the above before playing - checks may not send "
+            say_red(ctx, "[TS2] Fix the above before playing - checks may not send "
                          "correctly and the game may misbehave.")
 
     # ── LUA HEALTH ────────────────────────────────────────────
@@ -1349,7 +1583,7 @@ class ToyStory2Client(BizHawkClient):
             self._health_last = None
             self._health_stalls = 0
             if self._beacon_nag == 0:
-                logger.error(
+                say_red(ctx,
                     "[TS2] The ts2.lua loaded in BizHawk is not from this release "
                     "(it publishes no version). Load the ts2.lua that came with this "
                     ".apworld (v%d.%d.%d) - checks may not send correctly until you do."
@@ -1363,7 +1597,7 @@ class ToyStory2Client(BizHawkClient):
 
         if err == 1 and not self._health_warned:
             self._health_warned = True
-            logger.error(
+            say_red(ctx,
                 "[TS2] ts2.lua hit an error and has STOPPED tracking - checks are no "
                 "longer being sent. Open Tools > Lua Console in BizHawk, copy the "
                 "error text, and reload ts2.lua. Please report it with that text."
@@ -1377,7 +1611,7 @@ class ToyStory2Client(BizHawkClient):
             # game_watcher ticks about twice a second, so 10 is roughly 5s.
             if self._health_stalls == 10 and not self._health_warned:
                 self._health_warned = True
-                logger.error(
+                say_red(ctx,
                     "[TS2] ts2.lua has stopped running - no heartbeat for ~5s while the "
                     "emulator is still responding. If the game is still playing, reload "
                     "ts2.lua in BizHawk's Lua Console; checks are not being sent."
@@ -1397,7 +1631,8 @@ class ToyStory2Client(BizHawkClient):
         # / seed swap and clear session-only state such as the rex talk mask. This
         # function runs every tick, so the bump MUST be gated — bumping every tick
         # made the Lua wipe rex every frame (Rex never sent).
-        if getattr(self, "_bump_conn_gen", False):
+        fresh_connection = bool(getattr(self, "_bump_conn_gen", False))
+        if fresh_connection:
             self._bump_conn_gen = False
             try:
                 cur_gen = (await read(ctx.bizhawk_ctx, [SHARED_CONN_GEN]))[0][0]
@@ -1407,7 +1642,8 @@ class ToyStory2Client(BizHawkClient):
         new_gen = getattr(self, "_conn_gen_value", 0)
 
         # Build settings byte: bit0=coinsanity, bit1=lifesanity, bit2=batterysanity,
-        #                      bit3=laser_sanity, bit4=rexsanity, bit5=movesanity
+        #                      bit3=laser_sanity, bit4=rexsanity, bit5=movesanity,
+        #                      bit6=hintsanity, bit7=coin_wallet
         settings_byte = (
             (1 if sd.get("coinsanity", 0)          else 0) << 0 |
             (1 if sd.get("lifesanity", 0)           else 0) << 1 |
@@ -1415,7 +1651,11 @@ class ToyStory2Client(BizHawkClient):
             (1 if sd.get("green_laser_sanity", 0)   else 0) << 3 |
             (1 if sd.get("rexsanity", 0)            else 0) << 4 |
             (1 if sd.get("movesanity", 0)           else 0) << 5 |
-            (1 if sd.get("hint_block_sanity", 0)    else 0) << 6
+            (1 if sd.get("hint_block_sanity", 0)    else 0) << 6 |
+            # bit7: keep physical coins between visits and stop them respawning.
+            # Set for every Coinsanity-off seed -- with Coinsanity on the counter
+            # is driven by the items AP sent and there is nothing to keep.
+            (1 if (sd.get("coin_wallet", 1) and not sd.get("coinsanity", 0)) else 0) << 7
         )
 
         # Build QOL byte: bit0=RETIRED (was autosave), bit1=disc-fill, bit2=fallAnim, bit3=skipCutscenes, bit4=autocoins, bit5=startFullHealth, bit6=neverGameOver
@@ -1480,6 +1720,50 @@ class ToyStory2Client(BizHawkClient):
             writes.append((MUSIC_MAP_VALID_ADDR[0], [1], "MainRAM"))
         else:
             writes.append((MUSIC_MAP_VALID_ADDR[0], [0], "MainRAM"))
+
+        # ── HAMM'S SHOP: mode, stock size and the whole price table ──
+        # Magic-tagged 0xB0+mode for the same reason the game-mode mirror is:
+        # before this runs, that byte holds whatever the game left there, and a
+        # bare 0/1/2 could match RAM garbage where 0xB0-0xB2 will not.
+        hamm_mode = int(sd.get("hamm_checks", 1))
+        if hamm_mode not in (0, 1, 2):
+            hamm_mode = 1
+        writes.append((SHOP_MODE_ADDR[0], [0xB0 + hamm_mode], "MainRAM"))
+        writes.append((SHOP_ITEMS_ADDR[0],
+                       [max(0, min(SHOP_MAX_SLOTS, int(sd.get("hamm_shop_items", 0))))],
+                       "MainRAM"))
+        # All 100 prices at once, indexed by (level index, slot). Written even
+        # when the shop is off, so a stale table from a previous seed in the same
+        # emulator session can never be read as this seed's prices.
+        prices = sd.get("hamm_shop_prices") or {}
+        table = [0] * (SHOP_MAX_SLOTS * len(COIN_DESC_LEVEL_ORDER))
+        for li, lvl in enumerate(COIN_DESC_LEVEL_ORDER):
+            for slot, price in enumerate(prices.get(lvl, [])[:SHOP_MAX_SLOTS]):
+                table[li * SHOP_MAX_SLOTS + slot] = max(0, min(255, int(price)))
+        writes.append((SHOP_PRICES_BASE, table, "MainRAM"))
+        # What each level is WORTH in coins after Coin Total Per Level. The Lua
+        # clamps the spendable counter to this; publishing the level's real coin
+        # count for a Vanilla seed means the byte is always meaningful and the
+        # Lua never has to know which option produced it.
+        totals_sd = sd.get("coin_totals") or {}
+        totals = []
+        for lvl in COIN_DESC_LEVEL_ORDER:
+            try:
+                totals.append(max(0, min(200, int(totals_sd.get(lvl, 0)))))
+            except Exception:
+                totals.append(0)
+        writes.append((COIN_TOTAL_BASE, totals, "MainRAM"))
+        # Clear the name buffer's level tag ONCE per connection, so a previous
+        # seed's names cannot be read as this one's.
+        #
+        # This must NOT run every tick. _write_settings does, and _process_shop
+        # rewrites the tag from its own tick -- so zeroing it here unconditionally
+        # left a window, several times a second, where the tag read 0 while the
+        # names were perfectly good. A player who opened Hamm inside that window
+        # got the "ap item N" stand-in, which is exactly the intermittent
+        # placeholder text: not a memory fault, two writers disagreeing.
+        if fresh_connection:
+            writes.append((SHOP_NAME_LVL_ADDR[0], [0], "MainRAM"))
 
         await write(ctx.bizhawk_ctx, writes)
 
@@ -1645,15 +1929,10 @@ class ToyStory2Client(BizHawkClient):
             _bosses_ok = tickets >= _boss_req
             _owned = {ctx.item_names.lookup_in_game(it.item) for it in ctx.items_received}
             _levels_ok = "Final Showdown Unlock" in _owned
-            prospector_goal_met = {
-                0: _tokens_ok,
-                1: _bosses_ok,
-                2: _levels_ok,
-                3: _tokens_ok and _bosses_ok,
-                4: _tokens_ok and _levels_ok,
-                5: _bosses_ok and _levels_ok,
-                6: _tokens_ok and _bosses_ok and _levels_ok,
-            }.get(_goal, _tokens_ok)
+            # One computation, shared with _check_goal. Two copies of "is the goal
+            # met" is how the level opens for a player the completion check then
+            # refuses, or the reverse.
+            prospector_goal_met = self._goal_conditions_met(ctx)[0]
             if prospector_goal_met:
                 unlocks_high |= (1 << (21 - 15))   # Final Showdown bit (hover 21)
 
@@ -2481,8 +2760,17 @@ class ToyStory2Client(BizHawkClient):
         # LocationChecks. The old SHARED_COINS counter read is gone — the client
         # now owns coin counting; the Lua's update_coins (currency/UI/auto-release)
         # still runs untouched, exactly as it already did alongside bundle-1.
-        if self.slot_data.get("coinsanity", 0):
+        # It also runs with Coinsanity OFF when the shop is open: there the coins
+        # are the currency, so the same detection and despawn is what stops a
+        # level being farmed for money by walking out and back in. No checks are
+        # issued in that mode — coins are not locations — but the collected set
+        # is still persisted, and its size is published as the player's wallet.
+        if self.slot_data.get("coinsanity", 0) or self._coin_wallet_mode():
             await self._process_coins(ctx, level_id)
+
+        # ── HAMM'S SHOP ───────────────────────────────────────
+        if self.slot_data.get("hamm_checks", 1) == 2:
+            await self._process_shop(ctx, level_id)
 
         # ── PIZZA PLANET TOKENS (Hamm's/Missing Toys/Race/Hidden/Boss) ─────
         # The Lua publishes collected token bits per hover_id. Only the current
@@ -2519,10 +2807,7 @@ class ToyStory2Client(BizHawkClient):
         # updates). A dropped send simply retries on the next tick — self-healing.
         unconfirmed = new_checks - set(ctx.checked_locations)
         if unconfirmed:
-            await ctx.send_msgs([{
-                "cmd": "LocationChecks",
-                "locations": list(unconfirmed)
-            }])
+            await self._send_checks(ctx, unconfirmed)
 
     # ── DEATH LINK ────────────────────────────────────────────
 
@@ -2615,6 +2900,305 @@ class ToyStory2Client(BizHawkClient):
                 out.append((addr, [0], "MainRAM"))
         return out
 
+    # ── HAMM'S SHOP ───────────────────────────────────────────
+
+    def _coin_wallet_mode(self) -> bool:
+        """Should physical coins persist and stop respawning?
+
+        Every Coinsanity-off seed, whatever Hamm is set to. With Coinsanity ON
+        the coins are already despawned by _process_coins and the counter is
+        driven by the items AP sent, so there is nothing here to do.
+
+        This is the same detection, despawn, enemy suppression and DataStorage
+        persistence that bundled Coinsanity has always used — it simply was not
+        switched on for anyone else. Shopsanity is where coins respawning stops
+        being cosmetic and starts breaking logic (a re-farmable level makes every
+        price in it free), but the fix is worth having everywhere.
+        """
+        return (bool(self.slot_data.get("coin_wallet", 1))
+                and not self.slot_data.get("coinsanity", 0))
+
+    def _shop_slot_name(self, level_name: str, slot: int) -> str:
+        # Delegates to the apworld's own formatter: this name has to match the
+        # datapackage exactly or every lookup here fails silently.
+        try:
+            from .locations import shop_location_name
+            return shop_location_name(level_name, slot)
+        except Exception:
+            return f"{level_name} - Hamm's Shop - Slot {slot}"
+
+    @staticmethod
+    def _shop_trim(text: str, width: int) -> str:
+        """Cut to `width`, marking the cut with "..." the way the page does.
+
+        Mirrors shop_fit() in ts2.lua so a truncated name looks the same
+        wherever it is trimmed -- a bare chop reads as a a real (if odd) name,
+        an ellipsis reads as "there is more of this"."""
+        if len(text) <= width:
+            return text
+        if width <= 3:
+            return text[:width]
+        return text[:width - 3] + "..."
+
+    @staticmethod
+    def _shop_clean(text: str) -> str:
+        """Fold a string to what the game's dialog font can actually draw.
+
+        Every other string the connector writes is lowercase, so anything else
+        is a gamble on a glyph that may not exist; unrenderable characters come
+        out as noise rather than as nothing, which is worse than losing them."""
+        text = text.lower()
+        # ASCII only. str.isalnum() is true for accented and non-Latin letters,
+        # which the dialog font cannot draw — and the buffer write masks to 7
+        # bits, so an "ö" left in here would not be dropped, it would come out as
+        # some unrelated glyph. A player called "Renée" reads better as "rene"
+        # than as line noise.
+        text = "".join(
+            ch if ((ch.isascii() and ch.isalnum()) or ch in " '!?,.-:>") else " "
+            for ch in text
+        )
+        return " ".join(text.split())
+
+    def _shop_hints_on(self) -> bool:
+        """Does talking to Hamm hint his stock to the multiworld?"""
+        return bool(self.slot_data.get("hamm_shop_hints", 1))
+
+    def _shop_item_label(self, ctx, loc_id):
+        """What to print in a shop slot, packed as "owner|item".
+
+        Comes from ctx.locations_info, which the connect-time LocationScouts
+        already fills — so this costs no extra traffic and, deliberately, does
+        NOT create hints. Returns None when the scout has not landed yet, and
+        the Lua falls back to a generic label rather than showing a blank.
+
+        The two halves share the slot's 36 bytes because they always did: the
+        recipient is capped at SHOP_PLAYER_W and the item keeps the rest, since
+        the item is what the player is judging and the recipient only has to be
+        recognisable. What changed is where they land — the page now has a
+        column for the owner, instead of the name line carrying "item > player"
+        and a long item swallowing the player.
+
+        With hints off the item half is its CLASS instead of its name, so the
+        page still tells you whether a slot is worth saving for without telling
+        you what it is."""
+        try:
+            info = getattr(ctx, "locations_info", {}).get(loc_id)
+        except Exception:
+            info = None
+        if info is None:
+            return None
+        recipient = getattr(info, "player", 0)
+        if self._shop_hints_on():
+            name = None
+            try:
+                name = ctx.item_names.lookup_in_slot(info.item, recipient)
+            except Exception:
+                name = None
+            if not name:
+                try:
+                    name = ctx.item_names.lookup_in_game(info.item)
+                except Exception:
+                    name = None
+            if not name:
+                return None
+        else:
+            name = shop_class_name(int(getattr(info, "flags", 0) or 0))
+        name = self._shop_clean(name)
+        who = self._shop_trim(self._shop_clean(self._player_name(ctx, recipient)),
+                              SHOP_PLAYER_W)
+        # '|' is the separator the Lua splits on, so neither half may contain
+        # one. Nothing in AP normally does, but a player is free to name a slot
+        # whatever they like.
+        who, name = who.replace("|", ""), name.replace("|", "")
+        room = SHOP_NAME_W - len(who) - 1
+        if room < 4:                                # nothing useful would survive
+            return name[:SHOP_NAME_W]
+        return f"{who}|{self._shop_trim(name, room)}"
+
+    async def _process_shop(self, ctx: "BizHawkClientContext", level_id: int) -> None:
+        """Wrapper: report once per connection, and never fail silently.
+
+        game_watcher catches every exception and logs one line with no
+        traceback, so a fault in here looked exactly like "the shop just does
+        not do names or hints" -- which cost several rounds of guessing. This
+        says what it found, once, and prints a real traceback if it breaks."""
+        try:
+            await self._process_shop_inner(ctx, level_id)
+        except Exception:
+            if not getattr(self, "_shop_error_logged", False):
+                self._shop_error_logged = True
+                import traceback
+                logger.error("[TS2] Hamm's Shop failed:\n" + traceback.format_exc())
+
+    async def _shop_report(self, ctx, level_id, level_name, slots, resolved,
+                           labelled, hint_byte) -> None:
+        """Speak up ONCE per connection, and only when something is wrong.
+
+        A silent shop has several causes that look identical from in-game, and
+        the worst of them -- the client not knowing the shop's location IDs --
+        also loses purchases. Saying nothing on the happy path keeps the log
+        clean; saying something on the unhappy one saves an evening.
+
+        ONLY from inside a coin level. `resolved` counts shop slots looked up
+        for the CURRENT level, and levels without a Hamm never look any up -- so
+        reporting from a boss level or the Level Select compared 0 against the
+        stock size and cried wolf. Connecting anywhere but a coin level did
+        exactly that. Wait for a level that actually has a shop; the one-shot
+        latch is only taken then, so the real check still happens."""
+        if level_name not in COIN_DESC_LEVEL_ORDER:
+            return
+        if getattr(self, "_shop_reported", False):
+            return
+        self._shop_reported = True
+        try:
+            info = len(getattr(ctx, "locations_info", {}) or {})
+        except Exception:
+            info = -1
+        if resolved < slots:
+            say_red(ctx, "[TS2] Hamm's Shop: this seed's shop location IDs are not "
+                         "in the client's map - names, hints, sold state and "
+                         "PURCHASES will all fail. Is the .apworld current?")
+        elif labelled < slots and info == 0:
+            logger.info("[TS2] Hamm's Shop: no scout data yet - item names appear "
+                        "once the server answers the connect-time LocationScouts.")
+
+    async def _process_shop_inner(self, ctx: "BizHawkClientContext", level_id: int) -> None:
+        """Publish the shop's state to the Lua and collect purchases from it.
+
+        Three one-way channels, each deliberately separate:
+          SOLD    us  -> Lua   which slots the SERVER says are already claimed
+          BOUGHT  Lua -> us    which slots were claimed this session
+          DENY    Lua -> us    a purchase refused, and why
+
+        DENY packs its reason into the high nibble of the slot byte. Slots only
+        ever run 1-6, so the top four bits were dead space already, and a
+        two-value enum did not justify another address out of a shared block
+        that still has an unprobed tail.
+        """
+        li_of = {lvl: i for i, lvl in enumerate(COIN_DESC_LEVEL_ORDER)}
+        loc_map = self._location_map(ctx)
+        id_to_name = {v: k for k, v in loc_map.items()}
+        slots = max(0, min(SHOP_MAX_SLOTS, int(self.slot_data.get("hamm_shop_items", 0))))
+        if slots == 0:
+            return
+
+        writes = []
+
+        # ── SOLD: authoritative, from checked_locations, every tick ──
+        sold_bytes = []
+        for lvl in COIN_DESC_LEVEL_ORDER:
+            mask = 0
+            for slot in range(1, slots + 1):
+                lid = loc_map.get(self._shop_slot_name(lvl, slot))
+                if lid is not None and lid in ctx.checked_locations:
+                    mask |= 1 << (slot - 1)
+            sold_bytes += [mask & 0xFF, (mask >> 8) & 0xFF]
+        if sold_bytes != self._shop_sold_last:
+            self._shop_sold_last = sold_bytes
+            writes.append((SHOP_SOLD_BASE, sold_bytes, "MainRAM"))
+
+        # ── NAMES: only the level the player is standing in ──
+        # 260 bytes for ten names is more than the shared block can spare ten
+        # times over, and the page is only ever drawn for the current level, so
+        # one level's worth is published and tagged with the level it describes.
+        # The Lua ignores the buffer unless that tag matches.
+        level_name = TOKEN_LEVEL_NAME_BY_LEVEL.get(level_id)
+        n_resolved, n_labelled = 0, 0
+        if level_name in li_of:
+            buf = []
+            for slot in range(1, SHOP_MAX_SLOTS + 1):
+                label = None
+                if slot <= slots:
+                    lid = loc_map.get(self._shop_slot_name(level_name, slot))
+                    if lid is not None:
+                        n_resolved += 1
+                        label = self._shop_item_label(ctx, lid)
+                        if label:
+                            n_labelled += 1
+                label = (label or "")[:SHOP_NAME_W]
+                buf += [ord(c) & 0x7F for c in label] + [0] * (SHOP_NAME_W - len(label))
+            stamp = (level_id, tuple(buf))
+            if stamp != self._shop_names_last:
+                self._shop_names_last = stamp
+                writes.append((SHOP_NAMES_BASE, buf, "MainRAM"))
+            # The tag goes out every tick even when the names have not changed.
+            # It is one byte, and it is the only thing telling the Lua the buffer
+            # is about the level it is standing in — cacheing it would leave the
+            # page unnamed after anything else cleared it (a settings rewrite
+            # does exactly that, deliberately, to invalidate a previous seed's).
+            writes.append((SHOP_NAME_LVL_ADDR[0], [level_id], "MainRAM"))
+
+        if writes:
+            try:
+                await write(ctx.bizhawk_ctx, writes)
+            except Exception:
+                pass
+
+        # ── BOUGHT: the Lua's purchases, turned into checks ──
+        try:
+            raw = await read(ctx.bizhawk_ctx, [(SHOP_BOUGHT_BASE, 20, "MainRAM")])
+            bought = raw[0]
+        except Exception:
+            bought = None
+        send = set()
+        if bought and len(bought) == 20:
+            for lvl, li in li_of.items():
+                mask = bought[li * 2] | (bought[li * 2 + 1] << 8)
+                if not mask:
+                    continue
+                for slot in range(1, slots + 1):
+                    if mask & (1 << (slot - 1)):
+                        lid = loc_map.get(self._shop_slot_name(lvl, slot))
+                        if lid is not None:
+                            send.add(lid)
+        # Dedup against the SERVER-authoritative set and re-derive every tick, so
+        # a dropped send simply re-fires rather than burying the check forever.
+        send -= set(ctx.checked_locations)
+        if send:
+            await self._send_checks(ctx, send)
+
+        # ── HINTS: reveal a level's stock the first time Hamm is opened ──
+        # The Lua stamps the level id the moment it renders the page. Scouting
+        # with create_as_hint=2 turns those slots into real multiworld hints, so
+        # everyone can see what Hamm is holding, not just the player standing in
+        # front of him. Once per level per connection; the flag is cleared here
+        # so a second talk in the same level is silent.
+        try:
+            hint_lvl = (await read(ctx.bizhawk_ctx, [SHOP_HINT_LVL_ADDR]))[0][0]
+        except Exception:
+            hint_lvl = 0
+        if hint_lvl:
+            try:
+                await write(ctx.bizhawk_ctx, [(SHOP_HINT_LVL_ADDR[0], [0], "MainRAM")])
+            except Exception:
+                pass
+            hlvl = TOKEN_LEVEL_NAME_BY_LEVEL.get(hint_lvl)
+            if hlvl in li_of and hint_lvl not in self._shop_hinted:
+                ids = []
+                for slot in range(1, slots + 1):
+                    lid = loc_map.get(self._shop_slot_name(hlvl, slot))
+                    # Only ever scout what this seed actually placed: scouting an
+                    # id that was never created raises a KeyError on the server.
+                    if lid is not None and (lid in ctx.missing_locations
+                                            or lid in ctx.checked_locations):
+                        ids.append(lid)
+                if ids:
+                    self._shop_hinted.add(hint_lvl)
+                    try:
+                        await ctx.send_msgs([{
+                            "cmd": "LocationScouts",
+                            "locations": ids,
+                            # 0 is a plain scout: it fills locations_info so the
+                            # page can still name the item CLASS, without
+                            # telling the rest of the multiworld anything.
+                            "create_as_hint": 2 if self._shop_hints_on() else 0,
+                        }])
+                    except Exception:
+                        self._shop_hinted.discard(hint_lvl)
+
+        await self._shop_report(ctx, level_id, level_name, slots,
+                                n_resolved, n_labelled, hint_lvl)
+
     async def _process_coins(self, ctx: "BizHawkClientContext", level_id: int) -> None:
         """Per-coin detection + suppression (despawn) for ALL coinsanity bundle
         sizes. Detection and suppression are identical across modes; only the
@@ -2655,6 +3239,15 @@ class ToyStory2Client(BizHawkClient):
             return
         level_name, li = _levelmeta[level_id]
         bundle = self.slot_data.get("coinsanity_checks_bundle_size", 0)
+        # WALLET MODE (shop on, Coinsanity off). Coins are money, not locations,
+        # so nothing here issues a check -- but detection, despawn and the
+        # DataStorage-backed collected set all run exactly as they do for a
+        # bundled Coinsanity seed. That set IS the wallet: _process_shop
+        # publishes its size, and the Lua subtracts what has been spent. -1
+        # rather than a separate flag so every "bundle != 1" branch below
+        # (server-backed set, persistence) already does the right thing.
+        if self._coin_wallet_mode():
+            bundle = -1
 
         self._coin_ticks_in_level += 1
         armed = self._coin_ticks_in_level >= COIN_DESC_ARM_TICKS
@@ -2755,12 +3348,16 @@ class ToyStory2Client(BizHawkClient):
             for c in enemies:
                 writes.append((c["addr"], [0], "MainRAM"))
 
-        # ── CHECK ISSUANCE (mode-dependent) ──
-        if bundle == 1:
+        # ── CHECK ISSUANCE (mode-dependent; none at all in wallet mode) ──
+        if bundle < 0:
+            pass
+        elif bundle == 1:
             send = {c["id"] for c in coins if c["idx"] in new_idx} - self.checked_locations
             if send:
-                self.checked_locations |= send
-                await ctx.send_msgs([{"cmd": "LocationChecks", "locations": list(send)}])
+                # Mark only what actually went. Marking the whole set and then
+                # filtering the send would bury a held-back coin forever: the
+                # local set would say "already done" and it could never re-fire.
+                self.checked_locations |= await self._send_checks(ctx, send)
         else:
             maxc  = len(coins)
             total = len(collected_idx)
@@ -2786,7 +3383,7 @@ class ToyStory2Client(BizHawkClient):
             # a dropped send simply re-fires next tick (idempotent, self-healing).
             send -= set(ctx.checked_locations)
             if send:
-                await ctx.send_msgs([{"cmd": "LocationChecks", "locations": list(send)}])
+                await self._send_checks(ctx, send)
 
         # ── PERSIST the per-coin set (bundled modes only, after load) ──
         if bundle != 1 and self._coins_dirty and self._coins_loaded and self._coins_key:
@@ -2802,6 +3399,17 @@ class ToyStory2Client(BizHawkClient):
                 }])
             except Exception:
                 self._coins_dirty = True       # retry next tick
+
+        # ── WALLET: publish coins collected per level ──
+        # Lives here rather than in _process_shop so it is published for every
+        # Coinsanity-off seed, shop or no shop: the Lua holds the in-game counter
+        # at collected-minus-spent, which is what gives the player their coins
+        # back on re-entry instead of the level's usual reset to zero.
+        if self._coin_wallet_mode() and self._coins_loaded:
+            wallet = []
+            for i in range(len(COIN_DESC_LEVEL_ORDER)):
+                wallet.append(min(255, len(self._coins_collected.get(i, set()))))
+            writes.append((SHOP_WALLET_BASE, wallet, "MainRAM"))
 
         if writes:
             try:
@@ -2865,6 +3473,311 @@ class ToyStory2Client(BizHawkClient):
 
     # ── CHECK GOAL ────────────────────────────────────────────
 
+    async def _check_level_lock(self, ctx: "BizHawkClientContext") -> None:
+        """Say something when the Lua throws a player out of a locked level.
+
+        The Lua does the ejecting -- it is the only side that can act on the
+        frame it matters -- but the player is not looking at the emulator's
+        console, they are looking at the AP client. So the connector bumps a
+        sequence byte and this turns it into words."""
+        try:
+            data = await read(ctx.bizhawk_ctx, [EJECT_SEQ_ADDR, EJECT_LVL_ADDR])
+            seq, lvl = data[0][0], data[1][0]
+        except Exception:
+            return
+        # First tick of a connection takes a baseline rather than reacting: the
+        # byte survives in RAM from before we attached.
+        #
+        # The baseline is taken WHATEVER the value, including zero. Skipping it
+        # when the byte read 0 -- the normal case on a fresh boot -- left
+        # _eject_seen at None until an eject actually happened, and then the
+        # baseline swallowed that first eject instead of announcing it. Which is
+        # the only case that matters.
+        seen = getattr(self, "_eject_seen", None)
+        if seen is None:
+            self._eject_seen = seq
+        elif seq and seq != seen:
+            self._eject_seen = seq
+            self._announce_eject(ctx, lvl)
+
+        # ── The client ejects too ────────────────────────────
+        # The Lua cannot be the only thing doing this. Unload it, walk into a
+        # level you do not own, load it back: its per-visit state starts fresh and
+        # it has no idea you were ever somewhere you should not be. The client is
+        # a separate process and never stopped watching.
+        #
+        # It does not wait for the player to move, either -- being in the level at
+        # all is enough.
+        try:
+            pos = await read(ctx.bizhawk_ctx, [LEVEL_ID_ADDR, BUZZ_X_ADDR, BUZZ_Y_ADDR])
+            here, bx, by = pos[0][0], pos[1][0], pos[2][0]
+        except Exception:
+            return
+        if not (1 <= here <= 15):
+            self._lock_level, self._lock_ticks, self._lock_fired = None, 0, 0
+            self._lock_xy, self._lock_moves = None, 0
+            return
+        if self._hover_unlocked(TOKEN_HOVER_BY_LEVEL.get(here)):
+            self._lock_level, self._lock_ticks, self._lock_fired = None, 0, 0
+            self._lock_xy, self._lock_moves = None, 0
+            return
+        # ── Everything below throws a player out of a level, so every gate here
+        # exists to make sure we are reading a settled game and not a load screen.
+        #
+        # Holding a check back costs nothing (it is re-offered next tick). Ejecting
+        # wrongly costs the player their level. So the eject side is gated far
+        # harder than _send_checks is:
+        #   - gameplay must have started (not BIOS/title garbage),
+        #   - the level id must have been stable for the same 15 ticks the check
+        #     scanner waits for before it trusts anything,
+        #   - the unlock mask must have read the SAME non-zero value for 15 ticks
+        #     (_unlock_streak). A mask half-written during a load can name a level
+        #     you own as locked; it cannot do so for a quarter of a second running.
+        if not getattr(self, "_gameplay_started", False):
+            return
+        if getattr(self, "_level_stable_ticks", 0) < 15:
+            self._lock_ticks = 0
+            return
+        if getattr(self, "_unlock_streak", 0) < 15:
+            self._lock_ticks = 0
+            return
+        if getattr(self, "_unlock_ticks", 0) < LEVEL_LOCK_SETTLE_TICKS:
+            self._lock_ticks = 0
+            return
+        # Confirm over several ticks of our own on top of all that.
+        if getattr(self, "_lock_level", None) != here:
+            self._lock_level, self._lock_ticks, self._lock_fired = here, 0, 0
+            self._lock_xy, self._lock_moves = None, 0
+        # Wait for Buzz to move. Writing the exit value during the load does
+        # nothing, and doing it anyway printed the whole sermon at a player who
+        # was then left standing in the level -- worse than not acting at all.
+        # Nothing below here, the message included, happens until he moves.
+        if getattr(self, "_lock_xy", None) != (bx, by):
+            if getattr(self, "_lock_xy", None) is not None:
+                self._lock_moves = getattr(self, "_lock_moves", 0) + 1
+            self._lock_xy = (bx, by)
+        if getattr(self, "_lock_moves", 0) < LEVEL_LOCK_MOVE_TICKS:
+            return
+        self._lock_ticks = getattr(self, "_lock_ticks", 0) + 1
+        need = (LEVEL_LOCK_RETRY_TICKS if getattr(self, "_lock_fired", 0)
+                else LEVEL_LOCK_CONFIRM_TICKS)
+        if self._lock_ticks < need:
+            return
+        try:
+            await write(ctx.bizhawk_ctx, [(LEVEL_RESULT_ADDR[0], [5], "MainRAM")])
+        except Exception:
+            return
+        self._lock_ticks = 0
+        self._lock_fired = getattr(self, "_lock_fired", 0) + 1
+        self._announce_eject(ctx, here)
+
+    def _announce_eject(self, ctx, lvl: int) -> None:
+        """Say it once per visit, whichever side did the ejecting."""
+        if getattr(self, "_eject_said_for", None) == lvl:
+            return
+        self._eject_said_for = lvl
+        name = EJECT_LEVEL_NAMES.get(lvl) or TOKEN_LEVEL_NAME_BY_LEVEL.get(lvl, f"level {lvl}")
+        # Every level lands on the map: the Lua and the client both write 5, the
+        # game's own "leave this level" result.
+        say_red(ctx, f"[TS2] {name} is not unlocked yet - returning you to the map.")
+        for line in EJECT_SERMON:
+            say_red(ctx, line)
+
+    async def _refresh_unlocks(self, ctx) -> None:
+        """Cache which levels are unlocked, from the bitmask everything else uses.
+
+        Read rather than derived from items so it covers LINEAR mode too, where
+        unlocks come from the Lua's area progression and no unlock item is ever
+        received.
+
+        Fails OPEN. An all-zero mask means it has not been populated yet -- during
+        a load, before the first settings write, on a fresh boot -- and treating
+        that as "you own nothing" would suppress every check in the seed and throw
+        the player out of levels they legitimately have."""
+        # LINEAR mode does not read RAM at all. The Lua is the only writer there,
+        # and its init clears the mask -- so reloading the Lua inside a level (the
+        # exact move these failsafes are here to catch) would leave the mask at 0
+        # and both of them inert until the player walked back to the map. Derived
+        # from items instead, by the same rule the Lua uses.
+        if self.slot_data.get("game_mode", 0) != 0:
+            mask = self._linear_unlock_mask(ctx)
+        else:
+            try:
+                data = await read(ctx.bizhawk_ctx,
+                                  [SHARED_LEVEL_UNLOCKS_LOW, SHARED_LEVEL_UNLOCKS_HIGH])
+                low, high = data[0][0], data[1][0]
+            except Exception:
+                self._unlock_mask = None
+                self._unlock_streak = 0
+                return
+            mask = None if (low == 0 and high == 0) else (low, high)
+        # Streak of consecutive ticks this exact mask has been in RAM. The eject
+        # path needs it; _send_checks does not (deferring is free).
+        self._unlock_ticks = getattr(self, "_unlock_ticks", 0) + 1
+        if mask is not None and mask == getattr(self, "_unlock_mask", None):
+            self._unlock_streak = getattr(self, "_unlock_streak", 0) + 1
+        else:
+            self._unlock_streak = 0
+        self._unlock_mask = mask
+
+    def _linear_unlock_mask(self, ctx):
+        """The linear-mode unlock bitmask, derived the way the Lua derives it.
+
+        area = min(tickets, 4); the area's regular levels, plus any boss whose own
+        token gate is met, plus the Final Showdown at four tickets and its gate.
+
+        Never returns None. Area 0 is a FLOOR -- Andy's House and Andy's
+        Neighborhood are open in every linear seed from the first frame -- so an
+        empty item list is a real answer here, not a missing one. (Bailing on an
+        empty list left both failsafes inert for the whole of area 1 in a fresh
+        linear seed, which is where a new player actually is.)"""
+        tokens, tickets = 0, 0
+        for it in getattr(ctx, "items_received", None) or ():
+            nm = ctx.item_names.lookup_in_game(it.item)
+            if nm == "Pizza Planet Token":
+                tokens = min(tokens + 1, 99)
+            elif nm == "Final Showdown Ticket":
+                tickets = min(tickets + 1, 4)
+        area = min(tickets, 4)
+        hovers = set(LINEAR_AREA_UNLOCKED.get(area, ()))
+        hovers |= set(LINEAR_AREA_SPECIAL.get(area, ()))
+        for h in LINEAR_AREA_BOSS.get(area, ()):
+            gate = self.slot_data.get(LINEAR_BOSS_GATE_KEY[h])
+            if gate is not None and tokens >= gate:
+                hovers.add(h)
+        final_gate = self.slot_data.get(LINEAR_BOSS_GATE_KEY[21])
+        if tickets >= 4 and final_gate is not None and tokens >= final_gate:
+            hovers.add(21)
+        low = high = 0
+        for h in hovers:
+            if h <= 14:
+                low |= 1 << (h - 7)
+            else:
+                high |= 1 << (h - 15)
+        return None if (low == 0 and high == 0) else (low, high)
+
+    def _hover_unlocked(self, hover: int) -> bool:
+        mask = getattr(self, "_unlock_mask", None)
+        if mask is None or hover is None:
+            return True                      # unknown -> never punish
+        low, high = mask
+        if hover <= 14:
+            return bool(low & (1 << (hover - 7)))
+        return bool(high & (1 << (hover - 15)))
+
+    def _location_hover(self, ctx, loc_id):
+        """Which level a location belongs to, as a hover id. None = not level-bound."""
+        cache = getattr(self, "_loc_hover", None)
+        if cache is None:
+            cache = {}
+            names = sorted(LEVEL_NAME_TO_HOVER, key=len, reverse=True)
+            for name, lid in self._location_map(ctx).items():
+                for lv in names:
+                    if name.startswith(lv + " - "):
+                        cache[lid] = LEVEL_NAME_TO_HOVER[lv]
+                        break
+            # PER-COIN locations are NOT in _location_map. It holds the ten
+            # "<level> - Coin Bundle N" names; individual coins live in their own
+            # id space (LOC_BASE + 5000 + li*150 + idx) built straight from
+            # logic_data, and never appear there under any name.
+            #
+            # Going by _location_map alone meant every single coin in a Coinsanity
+            # seed -- the largest category of checks in the game -- looked like a
+            # location belonging to no level, and so was never held back. Which is
+            # exactly what shipped: a Tarmac Trouble coin sending from a level the
+            # player had just been ejected from.
+            #
+            # The descriptor tables know each coin's level id outright, so this
+            # needs no name matching and cannot drift from the id scheme.
+            try:
+                table, _planes, _meta = _coin_desc_tables()
+                for lid, coins in table.items():
+                    hover = TOKEN_HOVER_BY_LEVEL.get(lid)
+                    if hover is None:
+                        continue
+                    for c in coins:
+                        cache[c["id"]] = hover
+            except Exception as e:
+                logger.error(f"[TS2] coin hover map failed: {e}")
+            self._loc_hover = cache
+        return cache.get(loc_id)
+
+    async def _send_checks(self, ctx, ids) -> set:
+        """Send location checks, minus any belonging to a level this slot has not
+        unlocked. Returns what actually went.
+
+        The second failsafe. Ejecting a player who walks into a locked level only
+        helps while the Lua is running -- unload it, play the level, load it back,
+        and the checks would have gone through on the next scan. This closes that:
+        a check from a level you do not own does not send, whatever route the
+        player took to stand in it.
+
+        Filtering, never dropping. Every caller re-derives its set from game state
+        each tick, so a check held back here is simply offered again next tick --
+        and the moment the unlock arrives it sends on its own."""
+        ids = set(ids)
+        if not ids:
+            return set()
+        blocked = {i for i in ids if not self._hover_unlocked(self._location_hover(ctx, i))}
+        if blocked:
+            if not getattr(self, "_lock_block_logged", False):
+                self._lock_block_logged = True
+                logger.debug("[TS2] Held back %d check(s) from levels this slot has "
+                             "not unlocked.", len(blocked))
+            ids -= blocked
+        if ids:
+            await ctx.send_msgs([{"cmd": "LocationChecks", "locations": list(ids)}])
+        return ids
+
+    def _goal_conditions_met(self, ctx) -> tuple:
+        """Has this slot actually earned the goal? Returns (met, why_not).
+
+        Counted from items received, which is the only record that cannot be
+        reached by walking somewhere the game should not have let you walk.
+
+        OPEN mode is the seed's Goal Conditions, the same seven-way check
+        _write_settings uses to decide whether to unlock the Final Showdown.
+        LINEAR mode has no such option -- the level chain is the gate -- so the
+        requirement is the linear Final Showdown token gate, which is exactly what
+        rules.py makes reaching it cost."""
+        token_count, tickets = 0, 0
+        owned = set()
+        for it in ctx.items_received:
+            name = ctx.item_names.lookup_in_game(it.item)
+            if name is None:
+                continue
+            owned.add(name)
+            if name == "Pizza Planet Token":
+                token_count += 1
+            elif name == "Final Showdown Ticket":
+                tickets += 1
+
+        if self.slot_data.get("game_mode", 0) == 1:          # linear
+            gate = self.slot_data.get("linear_final_showdown_token_gate", 0)
+            if token_count >= gate:
+                return True, ""
+            return False, f"{gate} Pizza Planet Tokens (you have {token_count})"
+
+        goal     = self.slot_data.get("goal_conditions", 0)
+        tok_gate = self.slot_data.get("final_showdown_token_gate", 50)
+        boss_req = self.slot_data.get("defeated_bosses_required", 4)
+        tokens_ok = token_count >= tok_gate
+        bosses_ok = tickets >= boss_req
+        levels_ok = "Final Showdown Unlock" in owned
+
+        need = {
+            0: (1, 0, 0), 1: (0, 1, 0), 2: (0, 0, 1),
+            3: (1, 1, 0), 4: (1, 0, 1), 5: (0, 1, 1), 6: (1, 1, 1),
+        }.get(goal, (1, 0, 0))
+        missing = []
+        if need[0] and not tokens_ok:
+            missing.append(f"{tok_gate} Pizza Planet Tokens (you have {token_count})")
+        if need[1] and not bosses_ok:
+            missing.append(f"{boss_req} bosses defeated (you have {tickets})")
+        if need[2] and not levels_ok:
+            missing.append("the Final Showdown Unlock item")
+        return (not missing), ", ".join(missing)
+
     async def _check_goal(self, ctx: "BizHawkClientContext") -> None:
         if ctx.finished_game:
             return
@@ -2873,8 +3786,23 @@ class ToyStory2Client(BizHawkClient):
         data = await read(ctx.bizhawk_ctx, [LEVEL_ID_ADDR])
         level_id = data[0][0]
         # Prospector defeat screen is level 47
-        if level_id == 47:
-            await ctx.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}])
+        if level_id != 47:
+            return
+        # Seeing that screen is NOT the same as having earned the goal. A player
+        # who slips into the Final Showdown without the requirements -- by racing
+        # the map cursor, or by being ejected from it -- lands here too, and this
+        # used to send the completion on the spot and end their run. The screen
+        # says where they are; the items say whether they were allowed.
+        met, missing = self._goal_conditions_met(ctx)
+        if not met:
+            # Log only. A player who got here has already been told they were
+            # thrown out of a level they had not unlocked; explaining the goal
+            # arithmetic on top of that just tells them exactly what to farm.
+            if not getattr(self, "_goal_refused", False):
+                self._goal_refused = True
+                logger.debug("[TS2] Goal not counted: missing " + missing)
+            return
+        await ctx.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}])
 
     # ── ON-SCREEN ITEM FEED ───────────────────────────────────
 

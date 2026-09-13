@@ -350,6 +350,41 @@ def transform(doc, D):
                 secs.append(sec)
                 added += 1
     changes.append(f"added {added} counter section(s)")
+
+    # ---- Sandwich Checks Unlock, 1.2.0
+    #
+    # Getting into the level is no longer the whole story: on a level whose
+    # sandwiches the seed has not handed over, they are not merely out of
+    # logic, they are not in the room. So every sandwich section -- the
+    # per-threshold pins AND the counter that replaces them at an interval of
+    # 1 -- gains a term, and the term answers for all three modes so the JSON
+    # does not have to know which one a seed is in.
+    #
+    # ANDed onto whatever the section already required, never appended as an
+    # alternative: access_rules is an OR of ANDs, so a new inner list would
+    # read "reachable OR unlocked", which is not a gate at all. The Tazland
+    # split above learned this the same way.
+    gated = 0
+    for node in walk(doc):
+        for sec in node.get("sections", []):
+            nm = sec.get("name", "")
+            kind, _thr = _is_threshold(nm)
+            if kind == "s":
+                level = _level_of(nm, D)
+            elif nm.endswith(" - Sandwiches"):
+                level = nm[:-len(" - Sandwiches")]      # the counter
+            else:
+                continue
+            if not level:
+                continue
+            term = f"$sandwichOpen|{slug(level)}"
+            own = rules_of(sec)
+            if any(term in r for r in own):
+                continue
+            sec["access_rules"] = ([list(r) + [term] for r in own] if own
+                                   else [[term]])
+            gated += 1
+    changes.append(f"gated {gated} sandwich section(s) on $sandwichOpen")
     return changes
 
 
@@ -586,6 +621,36 @@ def emit_logic_lua(D):
     L.append('  return reach(TAZLAND)')
     L.append('end')
     L.append('')
+    L.append('-- SANDWICH CHECKS UNLOCK. Three modes, one answer.')
+    L.append('--')
+    L.append('-- start_unlocked is every seed rolled before 1.2.0 as well as')
+    L.append('-- the default, so the early return is the common path and')
+    L.append('-- nothing below it costs an unshuffled seed anything.')
+    L.append('--')
+    L.append('-- The hitlist is all or nothing: holding every part it asks')
+    L.append('-- for spawns all ten levels at once, so the level slug is')
+    L.append('-- ignored in that mode rather than consulted and discarded.')
+    L.append('-- It counts the "sandwich_part" badge rather than looking for')
+    L.append('-- each name, because that badge is already only incremented')
+    L.append('-- for parts that are ON the list -- a decoy arriving must not')
+    L.append('-- move it, and one place deciding that is enough.')
+    L.append('function sandwichOpen(levelSlug)')
+    L.append('  local mode = sd()["sandwich_unlock"] or "start_unlocked"')
+    L.append('  if mode == "level_unlocks" then')
+    L.append('    return has("sandwich_unlock_" .. levelSlug) and 1 or 0')
+    L.append('  end')
+    L.append('  if mode == "part_hitlist" then')
+    L.append('    local need = sd()["sandwich_hitlist"]')
+    L.append('    -- A hitlist seed that sent no hitlist. There is no honest')
+    L.append('    -- way to say what is missing, and marking every sandwich')
+    L.append('    -- in the seed permanently red would be the worse guess.')
+    L.append('    if type(need) ~= "table" or #need == 0 then return 1 end')
+    L.append('    local o = Tracker:FindObjectForCode("sandwich_part")')
+    L.append('    return (o and o.AcquiredCount >= #need) and 1 or 0')
+    L.append('  end')
+    L.append('  return 1')
+    L.append('end')
+    L.append('')
     L.append('-- One counting section a level, instead of a hundred pins.')
     L.append('function sandwichCounterVisible()')
     L.append('  return (SAND_STEP == 1) and 1 or 0')
@@ -638,6 +703,15 @@ def emit_logic_lua(D):
     L.append('TAZ_LEVEL_NAMES = {')
     for _lid, name in _level_rows(D):
         L.append(f'  "{name}",')
+    L.append('}')
+    L.append('-- THE TWENTY SANDWICH PARTS, out of logic.py. GLOBAL, because')
+    L.append('-- autotracking.lua has to recognise one arriving as an item and')
+    L.append('-- a hand-kept second copy of a twenty-name list is a list that')
+    L.append('-- will disagree. Membership only -- which of them THIS seed')
+    L.append('-- asks for is slot data, not a property of the name.')
+    L.append('TAZ_SANDWICH_PART = {')
+    for part in getattr(D, "SANDWICH_PARTS", ()):
+        L.append(f'  ["{part}"] = true,')
     L.append('}')
     L.append('-- OLD NAME -> NEW NAME, for costumes that have been renamed.')
     L.append('-- GLOBAL, because autotracking.lua needs it too: an item')

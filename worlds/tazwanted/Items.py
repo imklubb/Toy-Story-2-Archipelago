@@ -66,7 +66,100 @@ def _build() -> List[ItemDef]:
     for name in TI.TRAP_ID_ORDER:
         out.append(ItemDef(name, IC.trap, fixed=True))
 
+    # --- 1.2.0, APPENDED AND NOWHERE ELSE ---------------------------------
+    #
+    # These read like level unlocks, so the tidy place for them is next to the
+    # level unlocks -- which is exactly the mistake TRAP_ID_ORDER exists to
+    # prevent. Putting ten items at the top pushes every boss unlock, costume,
+    # bonus game, poster, filler and trap up by ten, and every 1.1.1 spoiler
+    # log starts naming the wrong things. So: the end, always.
+    for name in TI.SANDWICH_UNLOCKS:
+        out.append(ItemDef(name, IC.progression))
+    for name in TI.SANDWICH_PARTS:
+        # NOT `fixed`. Which of the twenty a seed requires is a per-seed draw,
+        # so the World decides: a part on the hitlist is progression and a
+        # decoy is filler, the same way a Wanted Poster is progression only up
+        # to the number the goal asks for.
+        out.append(ItemDef(name, IC.filler))
+
     return out
+
+
+# WHAT 1.1.1 SHIPPED, IN ID ORDER. Recorded, not derived: the whole point of
+# an id table is that it means the same thing next year, and the only way to
+# know it still does is to have written down what it used to say.
+#
+# TRAP_ID_ORDER already said this about the traps, and it said it because
+# sorting them once moved five ids and nothing noticed. This is the same
+# promise made about every item rather than about seven of them -- so an item
+# INSERTED rather than appended fails at import, which is before a seed, a
+# spoiler log or a player is involved.
+#
+# Appending is always fine. This checks a PREFIX, so 1.2.0's thirty new names
+# sit past the end of it and say nothing about it either way.
+_FROZEN_1_1_1 = (
+    'Ice Burg Unlock',
+    'Zooney Tunes Unlock',
+    'Looney Lagoon Unlock',
+    "Looningdale's Unlock",
+    'Samsonian Museum Unlock',
+    'Bank of Samerica Unlock',
+    'Taz: Haunted Unlock',
+    'Cartoon Strip-Mine Unlock',
+    'Granny Canyon Unlock',
+    'Tazland A-maze-ment Park Unlock',
+    'Elephant Pong Unlock',
+    'Gladiatoons Unlock',
+    'Dodge City Unlock',
+    'Disco Volcano Unlock',
+    'The Hindenbird Unlock',
+    'Skater',
+    'Snowboarder',
+    'Surfer',
+    'Ninja',
+    'DJ',
+    'SWAT Officer',
+    'Cowboy',
+    'Werewolf',
+    'Adventurer',
+    'Tarzan',
+    'Christmas Reindeer',
+    'Ice Burg Bonus Game Unlock',
+    'Zooney Tunes Bonus Game Unlock',
+    'Looney Lagoon Bonus Game Unlock',
+    "Looningdale's Bonus Game Unlock",
+    'Samsonian Museum Bonus Game Unlock',
+    'Bank of Samerica Bonus Game Unlock',
+    'Taz: Haunted Bonus Game Unlock',
+    'Cartoon Strip-Mine Bonus Game Unlock',
+    'Granny Canyon Bonus Game Unlock',
+    'Wanted Poster',
+    'Hindenbird Ticket',
+    'Bubble Gum',
+    'Burp Can',
+    'Chili Pepper',
+    'Invisibility',
+    'Raised Bounty',
+    'Costume Strip Trap',
+    'Dynamite Trap',
+    'Electrocute Trap',
+    'Hiccup Trap',
+    'No Spinning Trap',
+    'Squash Trap',
+    'Slippery Trap',
+)
+
+
+def _check_id_freeze() -> None:
+    live = [d.name for d in ITEM_DEFS[:len(_FROZEN_1_1_1)]]
+    if tuple(live) != _FROZEN_1_1_1:
+        first = next(i for i, (a, b) in enumerate(zip(live, _FROZEN_1_1_1))
+                     if a != b)
+        raise AssertionError(
+            f"item ids have MOVED: position {first} was "
+            f"{_FROZEN_1_1_1[first]!r} in 1.1.1 and is now {live[first]!r}. "
+            f"Every seed rolled before this change now means something else. "
+            f"New items go at the END of _build().")
 
 
 def _check_trap_order() -> None:
@@ -90,6 +183,7 @@ def _check_trap_order() -> None:
 _check_trap_order()
 
 ITEM_DEFS: List[ItemDef] = _build()
+_check_id_freeze()
 
 # IDs start well past the locations so the two can never be confused.
 ITEM_BASE_ID = D.BASE_ID + 100_000
@@ -106,6 +200,8 @@ item_groups: Dict[str, set] = {
     "Bonus Games": set(TI.BONUS_UNLOCKS),
     "Traps": set(TI.TRAPS),
     "Filler": set(TI.FILLER),
+    "Sandwich Unlocks": set(TI.SANDWICH_UNLOCKS),
+    "Sandwich Parts": set(TI.SANDWICH_PARTS),
 }
 
 
@@ -124,4 +220,10 @@ def classification(name: str, progression: bool = False) -> IC:
         return d.classification
     if name in (TI.WANTED_POSTER, TI.HINDENBIRD_TICKET):
         return IC.progression if progression else IC.useful
+    if name in TI.SANDWICH_PARTS:
+        # On the hitlist it gates every sandwich check in the seed; off it, it
+        # is a decoy and does nothing when it arrives. The World places it in
+        # the progression list or the filler list accordingly, and that is
+        # what `progression` is telling us here.
+        return IC.progression if progression else IC.filler
     return d.classification
