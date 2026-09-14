@@ -336,22 +336,21 @@ class HammChecks(Choice):
     Vanilla - the original behaviour. Handing Hamm 50 coins in a level sends
     that level's "Hamm's 50 Coins Token" check. Ten checks in all.
 
-    Shopsanity - Hamm opens a shop instead. Talk to him and he shows a page of
-    AP items with prices; press the listed button to claim one. Each slot is its
-    own check, so a coin level is worth up to ten checks, and coins turn from a
-    one-time toll into a ladder of thresholds.
+    Shopsanity - Hamm opens a shop instead. Each slot is its own check, so a coin
+    level is worth up to ten checks, and coins turn from a one-time toll into a
+    ladder of thresholds.
 
-    A PRICE IS WHAT YOU MUST BE HOLDING, NOT WHAT YOU HAND OVER. Hamm counts
-    your coins and gives you the item; you keep every coin. So nothing you claim
-    can ever cost you something else, the order you claim things in never
-    matters, and once you can reach a number every slot at or under it is yours.
+    A PRICE IS WHAT YOU MUST BE HOLDING, NOT WHAT YOU HAND OVER. Nothing is
+    bought and nothing is spent. Talk to Hamm and he counts your coins, hands you
+    everything you already qualify for, and you keep every one of them. So no
+    slot can ever cost you another, there is no order to get wrong, and once you
+    can reach a number every slot at or under it is yours.
+
+    Claimed slots leave the page, so what you are reading is always what is left.
 
     Shopsanity works with or without Coinsanity. With Coinsanity on it counts
     the coins AP sends you; with it off it counts the coins you pick up in the
     level, which are kept between visits and cannot be farmed again.
-
-    The shop uses L1, R1, L2, R2, Triangle and Circle. Each item tells you which
-    one of those claims it.
 
     Shopsanity replaces the 50-coin token entirely - you cannot have both."""
     display_name = "Hamm Checks"
@@ -411,19 +410,19 @@ class HammShopPriceSpread(Choice):
     default = 0
 
 
-class HammShopHints(DefaultOnToggle):
+class HammShopHints(Toggle):
     """If Hamm Checks is not set to Shopsanity, this does nothing.
 
-    Talking to Hamm for the first time in a level hints everything he is holding
-    there, so the whole multiworld can see it and not just the player standing in
-    front of him.
+    Off (the default) keeps his stock private. The page shows each slot's CLASS
+    instead of its name - "progressive item", "useful item", "filler item" -
+    which is still enough to judge whether a slot is worth combing the level for,
+    without telling you what it is.
 
-    Turn it off and his stock stays private. The page then shows each slot's
-    CLASS instead of its name - "progressive item", "useful item", "filler item"
-    - which is still enough to judge whether a slot is worth saving for, without
-    telling you what it is.
+    Turn it on and talking to Hamm for the first time in a level hints everything
+    he is holding there, so the whole multiworld can see it and not just the
+    player standing in front of him.
 
-    The recipient is still shown either way, so you can see whose item a slot is
+    The recipient is shown either way, so you can see whose item a slot is
     holding even when you cannot see what it is."""
     display_name = "Hamm's Shop Hints"
 
@@ -470,6 +469,23 @@ class MissingToyBundleSize(Choice):
     option_1 = 1
     option_5 = 5
     default = 1
+
+
+class MissingToyRewardHint(Toggle):
+    """The character who wants the missing toys tells you what you will get.
+
+    Every seed already replaces the "pizza planet token" in their dialog with
+    who the reward is for and what KIND of thing it is -- "progressive item",
+    "useful item", "filler item" -- so it is always worth knowing whether the
+    five toys are worth chasing yet.
+
+    Turn this on and they name the item outright instead of its class, and
+    talking to them hints it for the whole multiworld, exactly as Hamm does with
+    his shop under Shopsanity. Off, the reward stays a surprise and nothing is
+    hinted.
+
+    As in the shop, a trap always claims to be a "progressive item"."""
+    display_name = "Missing Toy Reward Hint"
 
 
 class FillerReplacedWithTraps(Range):
@@ -696,6 +712,7 @@ class ToyStory2Options(PerGameCommonOptions):
     game_mode:                          GameMode
     skips:                              Skips
     missing_toy_bundle_size:            MissingToyBundleSize
+    missing_toy_reward_hint:           MissingToyRewardHint
     # Pizza Planet Tokens
     pizza_planet_token_pool:            PizzaPlanetTokenPool
     # Open Mode
@@ -764,6 +781,7 @@ ts2_option_groups = [
         GameMode,
         Skips,
         MissingToyBundleSize,
+        MissingToyRewardHint,
     ]),
     OptionGroup("Pizza Planet Tokens", [
         PizzaPlanetTokenPool,

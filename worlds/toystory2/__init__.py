@@ -1421,6 +1421,7 @@ class ToyStory2World(World):
             # drops suppressed once taken); this flag is what switches it on.
             "coin_wallet":                      1 if self._needs_coin_wallet() else 0,
             "missing_toy_bundle_size":          options.missing_toy_bundle_size.value,
+            "missing_toy_reward_hint":          options.missing_toy_reward_hint.value,
             "lifesanity":                       options.lifesanity.value,
             "batterysanity":                    options.batterysanity.value,
             "green_laser_sanity":               options.green_laser_sanity.value,

@@ -230,7 +230,6 @@ EJECT_SERMON = (
     "You experienced a hollow victory. Nothing was risked and nothing was gained.",
     "It's sad you don't know the difference.",
 )
-# Why the Lua refused a purchase, packed into the high nibble of the slot byte.
 SHOP_HINT_LVL_ADDR              = (0x1FE8AF, 1, "MainRAM")   # lua -> client
 SHOP_WALLET_BASE                = 0x1FE8B0   # 10 bytes, coins collected/level
 SHOP_PRICES_BASE                = 0x1FE8BC   # 100 bytes, [li*10 + slot-1]
@@ -239,6 +238,30 @@ SHOP_SOLD_BASE                  = 0x1FE934   # 20 bytes, u16 LE per level index
 SHOP_NAME_LVL_ADDR              = (0x1FEB20, 1, "MainRAM")   # level the names describe
 SHOP_NAMES_BASE                 = 0x1FEB21   # 6 x 36 bytes, NUL padded
 SHOP_NAME_W                     = 36
+
+# ── MISSING TOY REWARD (2.3.1) ───────────────────────────────
+# The character who wants five toys says what you will get for them, the same
+# way Hamm's page does. One level's worth at a time, tagged with the level it
+# describes, exactly like the shop's name buffer -- the dialog only ever asks
+# about the level the player is standing in.
+#
+# Carved out of the documented free tail of the shared block (0x1FEBF9-0x1FEC3F),
+# immediately after the shop's names. 0x1FEC1F-0x1FEC3F is still free.
+TOY_NAME_LVL_ADDR               = (0x1FEBF9, 1, "MainRAM")   # level the buffer describes
+TOY_NAME_BASE                   = 0x1FEBFA                   # 36 bytes, "owner|item"
+TOY_HINT_LVL_ADDR               = (0x1FEC1E, 1, "MainRAM")   # lua -> client: dialog opened here
+
+# Which shop slots READ AS a progressive item -- progression, or a trap, which
+# claims to be one. One bit per slot, bit 0 = slot 1. Tagged by the same
+# SHOP_NAME_LVL_ADDR the names are, and published in the same write, so the Lua
+# can never pair one level's mask with another level's page.
+#
+# The page greens these names. Nothing else on it is ever green: a slot the
+# player can afford was claimed before the page was drawn, so "affordable" had
+# no way to show. Marking what is WORTH chasing is the useful thing that colour
+# can say here -- and traps ride along with it, on purpose.
+SHOP_PROG_MASK_ADDR             = (0x1FEC1F, 1, "MainRAM")
+# free: 0x1FEC20 - 0x1FEC3F
 # The item name gets a whole 36-column line to itself, so a recipient's name has
 # to be capped or a long one would eat the item it is attached to. Eight
 # characters is enough to tell WHO it is for, which is all that line needs to do
@@ -368,7 +391,7 @@ LUA_BEACON_BEAT, LUA_BEACON_ERR = 4, 5
 LUA_BEACON_VER                  = 6             # major, minor, patch
 
 # ── environment checks (2.3.0) ──────────────────────────────────────────────
-EXPECTED_LUA_VERSION            = (2, 3, 0)     # must match TS2_VERSION in ts2.lua
+EXPECTED_LUA_VERSION            = (2, 3, 1)     # must match TS2_VERSION in ts2.lua
 MIN_AP_VERSION                  = (0, 6, 4)     # must match archipelago.json
 
 # Disc check. Every address ts2.lua patches is revision-specific, so on the wrong
@@ -979,6 +1002,26 @@ TS2_SUPPRESS_MODE = "timer"
 # gate below is the actual proof that a record is built. Until BOTH are satisfied
 # the client does precisely what it always did: health = 0.
 TS2_SUPPRESS_TIMER_SETTLE = 10
+
+# ── EARLY ENEMY SUPPRESSION (2.3.1) ──
+# Killed enemy and plane drops used to stay visible for the first 7.5 seconds of
+# a level -- not because of anything enemy-specific, but because the 15-tick
+# stability guard gates _check_locations as a whole, and the watcher ticks about
+# twice a second. Coins bypass that guard via _suppress_known_coins; this extends
+# the same treatment to the 1-byte drops.
+#
+# It is the SAME health-0 write the client already performs for every checked
+# enemy on every tick, spawned or not -- only the timing changes. Timer mode
+# still takes over once it has watched a countdown and earned its record; this
+# just covers the window before that, which is what the client did anyway.
+#
+# Set False to go back to 7.5 seconds. It is its own switch rather than reusing
+# TS2_SUPPRESS_ENEMIES because that one disables enemy suppression outright,
+# which is a much bigger hammer than "do it later". Worth reaching for if a level
+# freezes on entry -- the load window is the one place this write has not been
+# exercised, and there is an unresolved note above suspecting it in a Tarmac
+# Trouble freeze.
+TS2_SUPPRESS_ENEMIES_EARLY = True
 COIN_DESC_ARM_TICKS        = 6    # ticks in-level before 1-byte detection arms
 COIN_LOAD_SETTLE_TICKS     = 60   # A 4-byte coin that reads the collected sentinel
                                   # (0x80000000) continuously for this many ticks
@@ -1110,6 +1153,9 @@ class ToyStory2Client(BizHawkClient):
         self._coins_key: Optional[str] = None
         # Levels whose shop stock has already been hinted this connection.
         self._shop_hinted: set = set()
+        # Same, for the missing-toy reward, plus the last buffer we published.
+        self._toy_hinted: set = set()
+        self._toy_name_last = None
         # Last values written to the Lua, so an unchanged sold mask or name page
         # is not re-sent 60 times a second. The name page in particular is 260
         # bytes and only changes when the player walks into a different level.
@@ -1223,6 +1269,38 @@ class ToyStory2Client(BizHawkClient):
             self._env_checked = False
             self._env_fail_streak = 0
             self._env_ver_reported = False
+            # ── STATE THAT MUST NOT SURVIVE A SEED CHANGE ────────
+            # The AP client reuses ONE client object for the whole session, so
+            # everything below lives on across a disconnect and reconnect. If the
+            # player never closes the client between seeds -- which is the normal
+            # way to test two seeds -- anything not cleared here is seed 1's
+            # answer being applied to seed 2.
+            #
+            # checked_locations is the one that bit: location IDs are fixed per
+            # location NAME, so they mean the same thing in every seed. A coin
+            # collected in seed 1 stayed in this set, and seed 2's coin despawn
+            # (which asks "is this id checked?") hid a coin the player had never
+            # touched. It is only ever |= unioned, never rebuilt, and the server
+            # repopulates it from the new seed within a tick of connecting -- so
+            # clearing it here costs nothing and closes the hole.
+            self.checked_locations = set()
+            self.boss_reward_sent = set()
+            self.prev_boss_level = -1
+            self.death_link_sent = False
+            self._conn_gen_value = 0
+            # Derived caches. Built from the apworld's static tables, so they are
+            # the same in every seed -- cleared anyway, because "it happens to be
+            # seed-independent today" is not a thing to rely on.
+            self._loc_name_to_id = None
+            self._loc_hover = None
+            # Lua health beacon: a warning already shown for the last seed must
+            # not stay suppressed for this one.
+            self._beacon_ok = False
+            self._beacon_nag = 0
+            self._health_last = None
+            self._health_stalls = 0
+            self._health_warned = False
+
             self.last_item_index = 0
             self._gameplay_started = False
             # Request a one-time connection-generation bump (consumed in
@@ -1243,6 +1321,8 @@ class ToyStory2Client(BizHawkClient):
             # already-hinted location as a no-op, so this costs nothing beyond
             # one scout and keeps the hints correct if the player switched seeds.
             self._shop_hinted = set()
+            self._toy_hinted = set()
+            self._toy_name_last = None
             self._shop_sold_last = None
             self._shop_names_last = None
             self._shop_reported = False
@@ -1276,6 +1356,7 @@ class ToyStory2Client(BizHawkClient):
             self._coins_loaded = False         # True once the Get reply merged in
             self._coins_dirty = False          # a datastorage Set is pending
             self._coins_key = None
+            self._coins_key_legacy = None
             _cs  = self.slot_data.get("coinsanity", 0)
             _bsz = self.slot_data.get("coinsanity_checks_bundle_size", 0)
             # Wallet mode needs the key just as much as a bundled Coinsanity
@@ -1290,7 +1371,24 @@ class ToyStory2Client(BizHawkClient):
                 # Loaded via a Get issued from the connect-restore path in
                 # game_watcher (async + guaranteed post-connect, and re-issued on
                 # every reconnect since restored_from_server resets here).
-                self._coins_key = f"ts2_coins_{args.get('team', 0)}_{args['slot']}"
+                # Scoped by SEED as well as slot. Team+slot alone is not unique
+                # across seeds, and DataStorage outlives a generation on a room
+                # that gets reused -- the same shape of mistake as the
+                # checked_locations carry-over above, just with a slower fuse.
+                # Falls back to the old key when the server gives us no seed name,
+                # so nothing in flight loses its wallet.
+                _seed = getattr(ctx, "seed_name", None)
+                _base = f"ts2_coins_{args.get('team', 0)}_{args['slot']}"
+                self._coins_key = f"{_base}_{_seed}" if _seed else _base
+                # Read the old un-scoped key too, and merge whatever is under it.
+                # Two reasons, and the second is the one that matters: a seed that
+                # was already running before the key changed keeps its coins, AND
+                # if seed_name were ever missing on one connect and present on the
+                # next, the two connects would otherwise address different keys
+                # and lose the wallet mid-run. Reading both makes the migration
+                # free and the edge case harmless. Only the new key is WRITTEN, so
+                # the old one is left behind rather than kept in step.
+                self._coins_key_legacy = _base if self._coins_key != _base else None
             else:
                 # bundle-1 or coinsanity off: nothing to load, never gate on it.
                 self._coins_loaded = True
@@ -1355,9 +1453,16 @@ class ToyStory2Client(BizHawkClient):
             # set rather than overwrite — detection may already have added coins
             # while the reply was in flight; persistence is gated until now so we
             # never wrote a partial set over the server's fuller one.
-            key = getattr(self, "_coins_key", None)
-            if key and isinstance(args.get("keys"), dict) and key in args["keys"]:
-                val = args["keys"].get(key)
+            # Both keys, unioned: the seed-scoped one and, for a seed that
+            # predates the rename, the old un-scoped one.
+            keys = [k for k in (getattr(self, "_coins_key", None),
+                                getattr(self, "_coins_key_legacy", None)) if k]
+            got = args.get("keys")
+            answered = False
+            for key in keys:
+                if not (isinstance(got, dict) and key in got):
+                    continue
+                val = got.get(key)
                 if isinstance(val, dict):
                     for li_s, idxs in val.items():
                         try:
@@ -1369,6 +1474,8 @@ class ToyStory2Client(BizHawkClient):
                                 int(i) for i in idxs
                                 if isinstance(i, int) or (isinstance(i, str) and i.isdigit())
                             )
+                answered = True
+            if answered:
                 self._coins_loaded = True
                 logger.info("[TS2] Coin persistence loaded from server.")
 
@@ -1405,7 +1512,10 @@ class ToyStory2Client(BizHawkClient):
                 # reconnect. The Retrieved reply un-gates coin processing.
                 if self._coins_key and not self._coins_loaded:
                     try:
-                        await ctx.send_msgs([{"cmd": "Get", "keys": [self._coins_key]}])
+                        _keys = [self._coins_key]
+                        if getattr(self, "_coins_key_legacy", None):
+                            _keys.append(self._coins_key_legacy)
+                        await ctx.send_msgs([{"cmd": "Get", "keys": _keys}])
                     except Exception:
                         pass
                 self.restored_from_server = True
@@ -2460,6 +2570,11 @@ class ToyStory2Client(BizHawkClient):
             self._enemy_cd_seen_alive = set()
             return
         self._level_stable_ticks += 1
+        # Hide the coins the SERVER already has, without waiting out the guard
+        # below. Same argument as the Lua's apply_despawn_seeds: the guard is
+        # there to stop DETECTION trusting load-window reads, and this decides
+        # nothing from a read -- the set comes from checked_locations.
+        await self._suppress_known_coins(ctx, level_id)
         if self._level_stable_ticks < 15:
             return
 
@@ -2772,6 +2887,12 @@ class ToyStory2Client(BizHawkClient):
         if self.slot_data.get("hamm_checks", 1) == 2:
             await self._process_shop(ctx, level_id)
 
+        # ── MISSING TOY REWARD ────────────────────────────────
+        # Unconditional: the dialog is rewritten in every seed. The option only
+        # decides whether it names the item or its class, and whether talking to
+        # the character hints it.
+        await self._process_toy_reward(ctx, level_id)
+
         # ── PIZZA PLANET TOKENS (Hamm's/Missing Toys/Race/Hidden/Boss) ─────
         # The Lua publishes collected token bits per hover_id. Only the current
         # level's hover is meaningful, so map level_id -> hover_id and read that.
@@ -2963,8 +3084,28 @@ class ToyStory2Client(BizHawkClient):
         """Does talking to Hamm hint his stock to the multiworld?"""
         return bool(self.slot_data.get("hamm_shop_hints", 1))
 
-    def _shop_item_label(self, ctx, loc_id):
+    def _shop_reads_as_progression(self, ctx, loc_id) -> bool:
+        """Does this slot read as a progressive item to the player?
+
+        True for progression AND for traps, because shop_class_name calls a trap
+        "progressive item" on purpose -- so this is the same answer whether the
+        page is showing real names or classes, and a trap is highlighted exactly
+        like the thing it is pretending to be."""
+        try:
+            info = getattr(ctx, "locations_info", {}).get(loc_id)
+        except Exception:
+            info = None
+        if info is None:
+            return False
+        return shop_class_name(int(getattr(info, "flags", 0) or 0)) == SHOP_CLASS_PROGRESSION
+
+    def _shop_item_label(self, ctx, loc_id, exact=None):
         """What to print in a shop slot, packed as "owner|item".
+
+        `exact` picks name-or-class: None means "ask the shop's own hints
+        setting", which is every shop caller. The missing-toy reward passes its
+        own option instead, because it is a separate toggle over the same
+        machinery.
 
         Comes from ctx.locations_info, which the connect-time LocationScouts
         already fills — so this costs no extra traffic and, deliberately, does
@@ -2988,7 +3129,7 @@ class ToyStory2Client(BizHawkClient):
         if info is None:
             return None
         recipient = getattr(info, "player", 0)
-        if self._shop_hints_on():
+        if self._shop_hints_on() if exact is None else exact:
             name = None
             try:
                 name = ctx.item_names.lookup_in_slot(info.item, recipient)
@@ -3014,6 +3155,64 @@ class ToyStory2Client(BizHawkClient):
         if room < 4:                                # nothing useful would survive
             return name[:SHOP_NAME_W]
         return f"{who}|{self._shop_trim(name, room)}"
+
+    def _toy_hint_on(self) -> bool:
+        return bool(self.slot_data.get("missing_toy_reward_hint", 0))
+
+    async def _process_toy_reward(self, ctx, level_id: int) -> None:
+        """Tell the Lua what the five missing toys are worth, and hint it if asked.
+
+        The same two halves the shop uses -- who it is for, and what it is -- so
+        the dialog can say "klubb's ^progressive item^" where the game said "a
+        pizza planet token". With Missing Toy Reward Hint on it names the item
+        outright and talking to the character hints it for the whole multiworld,
+        which is exactly what Hamm does under Shopsanity.
+
+        Published for the CURRENT level only and tagged with it, because that is
+        the only one whose character the player can be standing in front of."""
+        level_name = TOKEN_LEVEL_NAME_BY_LEVEL.get(level_id)
+        if level_name not in COIN_DESC_LEVEL_ORDER:
+            return
+        loc_id = self._location_map(ctx).get(f"{level_name} - Missing Toys Token")
+        if loc_id is None:
+            return
+        label = self._shop_item_label(ctx, loc_id, exact=self._toy_hint_on()) or ""
+        buf = [ord(c) & 0x7F for c in label[:SHOP_NAME_W]]
+        buf += [0] * (SHOP_NAME_W - len(buf))
+        stamp = (level_id, tuple(buf))
+        writes = []
+        if stamp != getattr(self, "_toy_name_last", None):
+            self._toy_name_last = stamp
+            writes.append((TOY_NAME_BASE, buf, "MainRAM"))
+        # The tag goes out every tick, for the same reason the shop's does: it is
+        # one byte, and it is the only thing telling the Lua the buffer describes
+        # the level it is standing in.
+        writes.append((TOY_NAME_LVL_ADDR[0], [level_id], "MainRAM"))
+        try:
+            await write(ctx.bizhawk_ctx, writes)
+        except Exception:
+            return
+
+        # ── HINT: the Lua stamps the level when it rewrites the dialog ──
+        if not self._toy_hint_on():
+            return
+        try:
+            seen = (await read(ctx.bizhawk_ctx, [TOY_HINT_LVL_ADDR]))[0][0]
+        except Exception:
+            return
+        if not seen or seen in self._toy_hinted:
+            return
+        self._toy_hinted.add(seen)
+        hint_name = TOKEN_LEVEL_NAME_BY_LEVEL.get(seen)
+        hid = (self._location_map(ctx).get(f"{hint_name} - Missing Toys Token")
+               if hint_name else None)
+        if hid is None or hid in ctx.checked_locations:
+            return
+        try:
+            await ctx.send_msgs([{"cmd": "LocationScouts",
+                                  "locations": [hid], "create_as_hint": 2}])
+        except Exception:
+            self._toy_hinted.discard(seen)
 
     async def _process_shop(self, ctx: "BizHawkClientContext", level_id: int) -> None:
         """Wrapper: report once per connection, and never fail silently.
@@ -3057,23 +3256,21 @@ class ToyStory2Client(BizHawkClient):
         if resolved < slots:
             say_red(ctx, "[TS2] Hamm's Shop: this seed's shop location IDs are not "
                          "in the client's map - names, hints, sold state and "
-                         "PURCHASES will all fail. Is the .apworld current?")
+                         "CLAIMS will all fail. Is the .apworld current?")
         elif labelled < slots and info == 0:
             logger.info("[TS2] Hamm's Shop: no scout data yet - item names appear "
                         "once the server answers the connect-time LocationScouts.")
 
     async def _process_shop_inner(self, ctx: "BizHawkClientContext", level_id: int) -> None:
-        """Publish the shop's state to the Lua and collect purchases from it.
+        """Publish the shop's state to the Lua and collect claims from it.
 
-        Three one-way channels, each deliberately separate:
+        Two one-way channels, deliberately separate:
           SOLD    us  -> Lua   which slots the SERVER says are already claimed
           BOUGHT  Lua -> us    which slots were claimed this session
-          DENY    Lua -> us    a purchase refused, and why
 
-        DENY packs its reason into the high nibble of the slot byte. Slots only
-        ever run 1-6, so the top four bits were dead space already, and a
-        two-value enum did not justify another address out of a shared block
-        that still has an unprobed tail.
+        (There was a third, DENY, carrying a refused purchase and its reason.
+        Nothing is bought any more, so there is nothing to refuse; it and its
+        three addresses went in 2.3.0.)
         """
         li_of = {lvl: i for i, lvl in enumerate(COIN_DESC_LEVEL_ORDER)}
         loc_map = self._location_map(ctx)
@@ -3106,6 +3303,7 @@ class ToyStory2Client(BizHawkClient):
         n_resolved, n_labelled = 0, 0
         if level_name in li_of:
             buf = []
+            prog_mask = 0
             for slot in range(1, SHOP_MAX_SLOTS + 1):
                 label = None
                 if slot <= slots:
@@ -3115,6 +3313,8 @@ class ToyStory2Client(BizHawkClient):
                         label = self._shop_item_label(ctx, lid)
                         if label:
                             n_labelled += 1
+                        if self._shop_reads_as_progression(ctx, lid):
+                            prog_mask |= 1 << (slot - 1)
                 label = (label or "")[:SHOP_NAME_W]
                 buf += [ord(c) & 0x7F for c in label] + [0] * (SHOP_NAME_W - len(label))
             stamp = (level_id, tuple(buf))
@@ -3126,6 +3326,10 @@ class ToyStory2Client(BizHawkClient):
             # is about the level it is standing in — cacheing it would leave the
             # page unnamed after anything else cleared it (a settings rewrite
             # does exactly that, deliberately, to invalidate a previous seed's).
+            # The mask rides with the tag rather than the names: it is one byte,
+            # and like the tag it must be right even on a tick where the names
+            # themselves have not changed.
+            writes.append((SHOP_PROG_MASK_ADDR[0], [prog_mask & 0xFF], "MainRAM"))
             writes.append((SHOP_NAME_LVL_ADDR[0], [level_id], "MainRAM"))
 
         if writes:
@@ -3198,6 +3402,63 @@ class ToyStory2Client(BizHawkClient):
 
         await self._shop_report(ctx, level_id, level_name, slots,
                                 n_resolved, n_labelled, hint_lvl)
+
+    async def _suppress_known_coins(self, ctx, level_id: int) -> None:
+        """Re-assert the collected value for coins the server already has.
+
+        Suppression and detection share _process_coins, and _process_coins waits
+        out the 15-tick settling guard -- so a coin you collected on a previous
+        visit sat there in plain sight until the guard expired, and then vanished
+        under the player. The guard is about not TRUSTING reads during the load;
+        this function makes no decision from a read, so it can run immediately.
+
+        Enemy and plane drops get the plain health-0 write here, under
+        TS2_SUPPRESS_ENEMIES_EARLY. Timer mode is the better mechanism but it has
+        to watch a countdown while the enemy is alive before it can pin one, so it
+        cannot act this early; until it can, the client falls back to exactly this
+        write anyway. The kind-by-kind rules are copied from _process_coins rather
+        than simplified -- a miniboss MUST respawn for its Boss token, and a plane
+        box only goes once every plane in its area is checked.
+
+        Idempotent and re-run every tick, because a write that lands before the
+        game has placed the coin is simply overwritten."""
+        try:
+            _table, _planes, _levelmeta = _coin_desc_tables()
+            coins = _table.get(level_id)
+            if not coins:
+                return
+            _name, li = _levelmeta[level_id]
+            bundle = self.slot_data.get("coinsanity_checks_bundle_size", 0)
+            if self._coin_wallet_mode():
+                bundle = -1
+            if bundle == 1:
+                collected = {c["idx"] for c in coins
+                             if c["id"] in self.checked_locations}
+            else:
+                if not self._coins_loaded:
+                    return
+                collected = set(self._coins_collected.get(li, set()))
+            collected_ids = {c["id"] for c in coins if c["idx"] in collected}
+            writes = []
+            for c in coins:
+                if c["idx"] not in collected:
+                    continue
+                kind = c["kind"]
+                if kind == "miniboss":
+                    continue                    # must respawn for its Boss token
+                if kind == "plane_box":
+                    planes = _planes.get((level_id, c["area"]))
+                    if planes and planes.issubset(collected_ids):
+                        writes.append((c["addr"], [0], "MainRAM"))
+                    continue
+                if c["size"] == 4:
+                    writes.append((c["addr"], [0x00, 0x00, 0x00, 0x80], "MainRAM"))
+                elif TS2_SUPPRESS_ENEMIES_EARLY and TS2_SUPPRESS_ENEMIES:
+                    writes.append((c["addr"], [0], "MainRAM"))
+            if writes:
+                await write(ctx.bizhawk_ctx, writes)
+        except Exception:
+            return
 
     async def _process_coins(self, ctx: "BizHawkClientContext", level_id: int) -> None:
         """Per-coin detection + suppression (despawn) for ALL coinsanity bundle
