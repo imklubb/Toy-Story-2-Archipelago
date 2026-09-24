@@ -137,28 +137,79 @@ def read_floats(address, count):
     return struct.unpack("<" + "f" * count, raw)
 
 
+# ---------------------------------------------------------------- writes
+#
+# THE WRITE GUARD. One optional hook, consulted before every write: given
+# (address, size) it answers True for "not now", and the write is declined --
+# nothing reaches the emulator and the call returns False instead of True.
+#
+# It exists for one thing, the memory card. The game checksums its save data
+# and THEN writes it to the card out of live RAM, so a write that lands in
+# between goes onto the card without being in the checksum, and the file
+# reads as corrupt on the next load. game.py installs the hook and answers it
+# (see SaveWatch there). Nothing here knows about Taz: the standalone tools
+# never install one, and without one every write goes through as it always
+# did.
+#
+# Declined rather than raised. A raise out of a write would surface as a
+# traceback from the sync loop and a three-second stall, for something that
+# is not an error -- and every write that matters is asserted again on the
+# next tick anyway.
+_write_guard = None
+
+
+def set_write_guard(fn):
+    """Install (or, with None, remove) the hook every write consults."""
+    global _write_guard
+    _write_guard = fn
+
+
+def _declined(address, size):
+    g = _write_guard
+    if g is None:
+        return False
+    try:
+        return bool(g(address, size))
+    except Exception:
+        # A guard that cannot answer must not become a client that cannot
+        # write: fail open, exactly as if there were no guard at all.
+        return False
+
+
 def write_u8(address, value):
+    if _declined(address, 1):
+        return False
     _pine.write_int8(address, value & 0xFF)
+    return True
 
 
 def write_u16(address, value):
+    if _declined(address, 2):
+        return False
     _pine.write_int16(address, value & 0xFFFF)
+    return True
 
 
 def write_u32(address, value):
+    if _declined(address, 4):
+        return False
     _pine.write_int32(address, value & 0xFFFFFFFF)
+    return True
 
 
 def write_float(address, value):
-    write_bytes(address, struct.pack("<f", value))
+    return write_bytes(address, struct.pack("<f", value))
 
 
 def write_floats(address, values):
-    write_bytes(address, struct.pack("<" + "f" * len(values), *values))
+    return write_bytes(address, struct.pack("<" + "f" * len(values), *values))
 
 
 def write_bytes(address, data):
+    if _declined(address, len(data)):
+        return False
     _pine.write_bytes(address, data)
+    return True
 
 
 # ---------------------------------------------------------------- pointers

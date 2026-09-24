@@ -752,6 +752,10 @@ def patch_image(src, out, costume_map, langs=LANGS, progress=None, elf=True,
         ename, eblob = E.elf_on_disc(disc)
         binary = E.Elf(eblob)
         pat.elf = (ename, E.apply_voices(binary, costume_map))
+        # THE SAVE CHECKSUM -- not a costume thing at all, and so NOT behind
+        # `models`: every patched disc gets it. A save the client wrote into
+        # mid-save still loads. See `taz_elf.apply_save_check`.
+        pat.notes = list(pat.notes) + E.apply_save_check(binary)
         # THE OTHER THREE TABLES RIDE WITH THE MODELS, and the coupling is
         # the point rather than a convenience -- see `taz_elf.apply_models`.
         # `parts` names the actors, and the actors are in the level package,

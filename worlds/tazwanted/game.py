@@ -2374,7 +2374,7 @@ GATE_TEXT = {
 # and set the real capacity here. Fitting alternatives at 10 or fewer:
 # "AP RANDO", "Archi Rando", "AP MODE".
 # Bumped each release; the version line is rebuilt from it.
-AP_VERSION = "1.2.0"
+AP_VERSION = "1.2.1"
 VERSION_LINE = f"Taz Wanted Archipelago Version {AP_VERSION}"
 
 # Each boss door shows a line of advice once its level is unlocked. In Open
@@ -2998,6 +2998,135 @@ import time
 _diag = logging.getLogger("TazDiag")
 
 
+# ------------------------------------------------------ the memory card guard
+#
+# WHY THE CLIENT HAS TO STAND STILL WHILE THE GAME SAVES. Reported after
+# 1.2.0: a file that loaded on one night refused to load the next -- "Load
+# failed! Check memory card" -- on every build, patched or not, with the card
+# itself perfectly healthy. Read out of the save and a RAM dump of the retail
+# build (CRC 689339AC):
+#
+#   0x0027B208   the save prep. Copies the options into the buffer, then
+#                0x0027B274 `jal 0x002E57B0` -- CRC-32, poly 0x04C11DB7, MSB
+#                first, init 0, no final xor -- over 0x132B8 bytes from
+#                0x003FF304, and stores it at 0x003FF300.
+#   0x0029B0EC   sets 0x0045B11C to 1 and hands 0x003FF300..+0x132BC to the
+#                card write, which is ASYNCHRONOUS: the card is fed out of
+#                live RAM over the frames that follow.
+#   0x0029B19C   sets 0x0045B11C back to 0 once the write is done.
+#   0x0027B150   on LOAD, the same CRC over the same bytes, compared at
+#                0x0027B178; a mismatch prints "save data is corrupt" and
+#                resets the file to defaults.
+#
+# So anything this client writes into the save region between the CRC and the
+# end of the card write goes onto the card WITHOUT being in the checksum. The
+# broken file differed from its own checksum by exactly one field -- file 3,
+# Tazland, +0x1E4, reading 100 where the checksum wanted 0 -- which is the
+# sandwich lock (DESPAWN_COUNT) being written on the load out of a hub, the
+# same moment the game saves.
+#
+# The fix is not specific to sandwiches, because nothing about the race is:
+# ANY write that changes a byte in the region can do it. So the whole client
+# holds still while a save or load is in flight (Client.tick asks `busy()`
+# first), and pcsx2_mem declines save-region writes on its own for the ones
+# already inside a tick when the save begins (the write guard below).
+#
+# Two signals, because the busy flag alone leaves a gap: the CRC is taken a
+# few frames BEFORE 0x0045B11C goes up (the card is probed in between). The
+# checksum changing is the earliest sign of a save that there is, so a change
+# holds everything until the busy flag has had time to rise and fall.
+#
+# The patcher backs this up from the other side -- taz_elf.apply_save_check
+# lets a file load even if a write does slip through -- but a save that is
+# right in the first place is the one worth having.
+SAVE_BUSY = 0x0045B11C          # 1 while a memory card read or write runs
+SAVE_CRC = 0x003FF300           # the checksum, written first on every save
+SAVE_REGION = (0x003FF2D0, 0x003FF300 + 0x132BC)   # [lo, hi)
+
+# How long after the checksum changes to hold, if the busy flag never rises.
+# Covers the card probe between the CRC and the write. UNMEASURED: the diary
+# records every save seen and how long it held, so this can be set from real
+# numbers -- look for "memory card:" in logs/Taz Diagnostics.txt.
+SAVE_HOLD_SECONDS = 3.0
+# How long after the busy flag drops to keep holding. The load path checks
+# its CRC only after the flag is down, and a write landing in the buffer
+# before that check fails the load the same way.
+SAVE_SETTLE_SECONDS = 1.0
+
+
+class SaveWatch:
+    """Is the game reading or writing the memory card right now?
+
+    One per process, because the write guard in pcsx2_mem is one per process.
+    `busy()` is two reads; it is asked once per tick and once per save-region
+    write, and save-region writes are only ever made when a value changes.
+    """
+
+    def __init__(self):
+        # Monotonic for the life of the process, and deliberately NOT cleared
+        # by reset(): callers remember a value of it and ask "has another
+        # card operation finished since?", which a reset must not answer
+        # with a yes.
+        self.ops = 0
+        self.reset()
+
+    def reset(self):
+        """Forget the baseline -- a new connection or a loaded savestate."""
+        self.crc = None
+        self.until = 0.0
+        self.since = None
+        self.declined = 0
+        self._flag = False
+
+    def busy(self, now=None):
+        if mem is None:
+            return False
+        now = time.time() if now is None else now
+        try:
+            flag = mem.read_u32(SAVE_BUSY)
+            crc = mem.read_u32(SAVE_CRC)
+        except Exception:
+            return False
+        if flag:
+            self.until = max(self.until, now + SAVE_SETTLE_SECONDS)
+        elif self._flag:
+            # A card read or write has just FINISHED. Counted for
+            # Client.save_file_prompt: picking a file on the Load screen is
+            # always a card read, and nothing that merely leaves a number in
+            # the current-file byte ever is.
+            self.ops += 1
+        self._flag = bool(flag)
+        if self.crc is not None and crc != self.crc:
+            self.until = max(self.until, now + SAVE_HOLD_SECONDS)
+        self.crc = crc
+        held = now < self.until
+        if held and self.since is None:
+            self.since = now
+            _diag.debug("memory card: game is %s -- client writes held",
+                        "writing" if flag else "saving")
+        elif not held and self.since is not None:
+            _diag.debug("memory card: done, held %.2fs, %d save-region "
+                        "write(s) declined", now - self.since, self.declined)
+            self.since = None
+            self.declined = 0
+        return held
+
+    def guard(self, address, size):
+        """The pcsx2_mem write hook: True means "not now"."""
+        lo, hi = SAVE_REGION
+        if address + size <= lo or address >= hi:
+            return False
+        if self.busy():
+            self.declined += 1
+            return True
+        return False
+
+
+SAVE_WATCH = SaveWatch()
+if mem is not None and hasattr(mem, "set_write_guard"):
+    mem.set_write_guard(SAVE_WATCH.guard)
+
+
 # `optional` because pcsx2_mem calls sys.exit when pine is absent, and
 # generation on a server has no emulator. Everything that reads or writes
 # checks for None first.
@@ -3269,7 +3398,21 @@ class Game:
             return False
         if not mem.is_hooked():
             self.connected = bool(mem.hook())
+            # A new connection can be a different boot or a savestate, so the
+            # checksum seen last time says nothing about this one.
+            SAVE_WATCH.reset()
         return self.connected
+
+    def card_busy(self):
+        """True while the game is saving to or loading from the memory card,
+        and for a moment either side. Nothing may write the save region while
+        it is -- see SaveWatch for what that costs."""
+        return SAVE_WATCH.busy()
+
+    def card_ops(self):
+        """How many memory card reads and writes have finished, as seen by
+        card_busy(). Only ever compared with an earlier value of itself."""
+        return SAVE_WATCH.ops
 
     def level_id(self):
         try:
@@ -3509,8 +3652,10 @@ class Game:
     def _w32(self, addr, value):
         try:
             if mem.read_u32(addr) != value:
-                mem.write_u32(addr, value)
-                return True
+                # False is the write guard declining it -- a save is in
+                # flight -- so it did NOT happen, and the caller must not log
+                # or book it as though it had. The next tick asks again.
+                return mem.write_u32(addr, value) is not False
         except Exception:
             pass
         return False

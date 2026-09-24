@@ -421,6 +421,9 @@ class Client:
         # both about this run of the client, not about this seed.
         self._menu_seen = False
         self._file_live = False
+        # The card-operation count as of this client's first look -- set by
+        # save_file_prompt, so only a load or save seen from here on counts.
+        self._file_ops = None
 
     def save_state(self):
         # NOT SWALLOWED, and that is the second half of the `_state_dir` fix.
@@ -1096,15 +1099,38 @@ class Client:
         # Begin" rather than naming a file. That is the honest answer: the
         # client genuinely cannot tell, and naming the wrong file confidently
         # is the failure being fixed.
+        #
+        # AND A THIRD, 1.2.1. Caleb, relaunching a seed he had just started on
+        # File 2: "Select Save File" the first time, correctly -- then "Load
+        # File 3 to Continue" on the second launch. The state file said File 2
+        # again by the time anyone looked, because loading File 2 re-latched
+        # it. So somewhere between boot and the menu, the byte read 2 while
+        # ready() was true, and that was written down as the player's choice.
+        # The byte is only ever the slot of the last menu entry the game acted
+        # on, and nothing guarantees it belongs to the player until they have
+        # actually loaded something.
+        #
+        # Which is the whole fix: a file is only REMEMBERED once a memory card
+        # operation has finished since this client started. Choosing a file on
+        # the Load screen reads the card; a new file is written to it. The
+        # demo, the boot, a stale byte from a previous file, a savestate --
+        # none of them touch the card, so none of them can be latched. What
+        # does not change is the part that only stops the prompt: standing in
+        # a file still silences it, latched or not.
         if picked != 0:
             self._file_live = True
+        ops = g.card_ops()
+        if getattr(self, "_file_ops", None) is None:
+            self._file_ops = ops        # the baseline: nothing before now
         if picked is not None and g.ready() and getattr(
                 self, "_file_live", False):
             self._file_prompt = None
             self._menu_seen = False
-            if picked != getattr(self, "last_file", None):
-                self.last_file = picked
-                self.save_state()
+            if ops > self._file_ops:
+                self._file_ops = ops
+                if picked != getattr(self, "last_file", None):
+                    self.last_file = picked
+                    self.save_state()
             return []
 
         # Not before the menu is on screen. The same connect instructions put
@@ -1144,6 +1170,12 @@ class Client:
         g = self.game
         if not g.alive():
             return out
+
+        # Polled HERE, before anything can return early, so no card operation
+        # goes unseen: the demo checks below return for up to DEMO_SETTLE
+        # seconds, and a player who presses Start on the demo can be on the
+        # Load screen well inside that. save_file_prompt counts these.
+        card_busy = g.card_busy()
 
         # FIRST, before the demo checks and before the save-file gate.
         #
@@ -1217,6 +1249,21 @@ class Client:
             # Cosmetic: it must never interrupt checks, and it must never
             # talk to the player -- the box on screen is the whole point.
             N.diag.debug("in-game text: %s", exc)
+
+        # --- hands off while the memory card is in use --------------------
+        #
+        # Everything below here writes the save region, and a write that lands
+        # while the game is saving goes onto the card outside its checksum --
+        # the file then refuses to load. See SaveWatch in game.py. So the whole
+        # pass waits; every write below is re-derived on the next tick, so
+        # skipping one loses nothing.
+        #
+        # Below the bonus gate and the text on purpose: those write game code
+        # and string tables, never the save region, and the gate in particular
+        # has to be in before the first hub is built -- which is right after a
+        # file LOADS, the other time this holds.
+        if card_busy:
+            return out
 
         # --- everything below needs a loaded save file --------------------
         #

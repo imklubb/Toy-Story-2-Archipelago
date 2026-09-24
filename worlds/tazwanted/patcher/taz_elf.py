@@ -329,6 +329,47 @@ def apply_models(elf, costume_map):
     return out
 
 
+# ------------------------------------------------------ the save checksum
+#
+# The load half of the memory card race SaveWatch (game.py) closes from the
+# client side. On load, 0x0027B150 takes the CRC of the file it just read and
+#
+#     0x0027B178   bne v0, v1, 0x0027B1E0      (0x14430019)
+#
+# sends any mismatch to "*** WARNING *** save data is corrupt.", which resets
+# the file to defaults and shows "Load failed! Check memory card". A file the
+# client wrote into mid-save fails exactly that way -- and nothing is wrong
+# with it except the checksum: the bytes on the card are the ones the client
+# meant to write.
+#
+# Nopping the branch makes the load take the valid path either way. The cost
+# is that a genuinely damaged file now loads instead of being refused -- and
+# on a PCSX2 card file, where the card itself has ECC and is rewritten whole,
+# that is a far rarer thing than the race this answers.
+SAVE_CRC_CHECK = 0x0027B178
+SAVE_CRC_BNE = 0x14430019           # bne v0, v1, 0x0027B1E0
+
+
+def apply_save_check(elf):
+    """Let a save whose checksum does not match load anyway. Returns notes.
+
+    Checks the word first and leaves anything unexpected alone -- the address
+    is only right for the executable it was read from.
+    """
+    try:
+        word = elf.u32(SAVE_CRC_CHECK)
+    except ValueError as exc:
+        return [f"save checksum: {exc} -- NOT patched"]
+    if word == NOP:
+        return ["save checksum: already off"]
+    if word != SAVE_CRC_BNE:
+        return [f"save checksum: 0x{SAVE_CRC_CHECK:08X} holds 0x{word:08X}, "
+                f"not the expected 0x{SAVE_CRC_BNE:08X} -- left alone, NOT "
+                f"patched"]
+    elf.put_u32(SAVE_CRC_CHECK, NOP)
+    return []
+
+
 def elf_on_disc(disc):
     """(iso path, bytes) for the executable, whatever the disc calls it."""
     hit = [(n, lba, sz) for n, lba, sz in walk(disc)[0]
@@ -1272,6 +1313,23 @@ def cmd_check(args=None):
                   == _costume_rows()[_derangement()[lv]][1]
                   for lv in SHUFFLE_LEVELS),
               "the one table that makes step 1 observable in play")
+
+    print("\n  the save checksum\n")
+    sc = Elf(blob)
+    sc.put_u32(SAVE_CRC_CHECK, SAVE_CRC_BNE)
+    n1 = apply_save_check(sc)
+    check("the load's checksum branch is nopped, and nothing else moves",
+          not n1 and sc.u32(SAVE_CRC_CHECK) == NOP
+          and sum(a != b for a, b in zip(sc.bytes(), blob)) <= 4,
+          f"0x{SAVE_CRC_CHECK:08X} -> 0x{sc.u32(SAVE_CRC_CHECK):08X}")
+    check("a second pass knows it is done and writes nothing",
+          apply_save_check(sc) == ["save checksum: already off"])
+    sm = Elf(blob)
+    sm.put_u32(SAVE_CRC_CHECK, 0x24020001)          # addiu v0, zero, 1
+    n3 = apply_save_check(sm)
+    check("MUTATION: an unexpected word is refused, not overwritten",
+          sm.u32(SAVE_CRC_CHECK) == 0x24020001 and n3
+          and "NOT patched" in n3[0], n3[0][:90] if n3 else "no note")
 
     print(f"\n  {'all checks passed' if not _fails else str(_fails) + ' FAILED'}\n")
     return 1 if _fails else 0
