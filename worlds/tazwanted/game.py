@@ -2374,7 +2374,7 @@ GATE_TEXT = {
 # and set the real capacity here. Fitting alternatives at 10 or fewer:
 # "AP RANDO", "Archi Rando", "AP MODE".
 # Bumped each release; the version line is rebuilt from it.
-AP_VERSION = "1.2.1"
+AP_VERSION = "1.2.2"
 VERSION_LINE = f"Taz Wanted Archipelago Version {AP_VERSION}"
 
 # Each boss door shows a line of advice once its level is unlocked. In Open
@@ -3346,8 +3346,10 @@ class Game:
         self._lock_wrote = {}
         # {level: when it started running}, for the hold.
         self._lock_since = {}
-        # One repair per save file, for a count a crashed session left behind.
+        # (file, card operations) the repair's "really full" cache belongs to,
+        # and that cache -- see the repair at the top of sandwich_lock_tick.
         self._lock_swept = None
+        self._genuine_full = set()
         # Where Taz last was while the game was actually running. This is what
         # a load is judged by -- see sandwich_tick -- so it must exist from the
         # first tick even if that tick lands mid-load.
@@ -4517,14 +4519,29 @@ class Game:
         self._w32(T.level_block(lid, f) + T.L_SANDWICHES, DESPAWN_COUNT)
 
     def _unlock_count(self, lid, f):
-        """Put back what `lid` really has, if we lied about it."""
+        """Put back what `lid` really has, if we lied about it.
+
+        THE RECORD IS ONLY DROPPED ONCE THE TRUTH IS ACTUALLY IN THE FIELD.
+        It used to be popped first and the write's result ignored, so a
+        release that did not land was forgotten -- and a level the client has
+        forgotten it is holding stays at exactly 100, which is a level with no
+        sandwiches in it, forever. 1.2.1 made that reachable: the save guard
+        declines a save-region write that lands as an autosave starts, and
+        the hub arrival that releases a hold is exactly when the game saves.
+        Now a release that did not take is simply asked again next tick.
+        """
         if lid not in self._lock_wrote:
             return []
-        true = self._lock_wrote.pop(lid)
+        true = self._lock_wrote[lid]
         if true is None:
             true = self.true_sandwiches(lid, f)
+        if true is None:
+            return []
+        a = T.level_block(lid, f) + T.L_SANDWICHES
+        if not self._w32(a, true) and self._u32(a) != true:
+            return []
+        del self._lock_wrote[lid]
         self._true_sandwiches[lid] = true
-        self._w32(T.level_block(lid, f) + T.L_SANDWICHES, true)
         _diag.debug("sandwich lock: %s released -> %d",
                     D.LEVEL_NAME[lid], true)
         # Returns a list so every caller can keep saying `out +=`, and it is
@@ -4573,24 +4590,57 @@ class Game:
         f = self.save_file
         out = []
 
-        # A session that ended while a level was held left 100 in the save.
-        # Harmless to the player -- true_sandwiches prefers the bitmap over a
-        # count of exactly 100, so no progress was lost -- but the level
-        # entrance shows a number nobody earned, and the next hub to load
-        # would build it a portal it was never granted. Put every level right
-        # once per file, INCLUDING Tazland: it is skipped by _write_true for
-        # having no bonus game, and it has a hundred sandwiches like the rest.
-        if self._lock_swept != f:
-            self._lock_swept = f
-            for lid in D.LEVEL_ORDER:
-                a = T.level_block(lid, f) + T.L_SANDWICHES
-                if self._u32(a) == DESPAWN_COUNT and lid not in locked:
-                    true = self.true_sandwiches(lid, f)
-                    self._true_sandwiches[lid] = true
-                    if self._w32(a, true):
-                        _diag.debug("sandwich lock: %s was left at %d by an "
-                                    "earlier session -> %d",
-                                    D.LEVEL_NAME[lid], DESPAWN_COUNT, true)
+        # A 100 the client put there and no longer knows about. Harmless to
+        # progress -- true_sandwiches prefers the bitmap over a count of
+        # exactly 100 -- but a level whose count reads exactly 100 destroys
+        # every sandwich in itself, and the hub tells the player they found
+        # all of them.
+        #
+        # Reported after 1.2.1, Sandwich Part Hitlist: every part received,
+        # sandwiches everywhere except Taz: Haunted, the hub saying all 100
+        # were collected, and no sandwich checks possible. Leaving and coming
+        # back did nothing, because nothing was ever going to put it right:
+        #
+        #   * This used to be a sweep ONCE PER FILE, of levels that were not
+        #     locked AT THAT MOMENT. A hitlist seed is locked everywhere until
+        #     the last part, so a 100 left by an earlier session -- one that
+        #     ended during a load out of Wile E. West, which pre-writes all
+        #     three of its levels -- was skipped, the sweep marked itself
+        #     done, and the level was never looked at again.
+        #   * _unlock_count dropped its record before writing and ignored the
+        #     result, so a release that did not land left the same 100 with
+        #     nothing remembering it.
+        #
+        # So it is a REPAIR now, every tick, rather than a sweep: any level
+        # that is not locked, not being held, and not the one Taz is standing
+        # in, that reads exactly 100, is checked against its own bitmap. Fewer
+        # than a hundred actually collected (head start included) means the
+        # 100 is ours, and the truth goes back. A level that really is full is
+        # confirmed once and left alone until the next card operation, since a
+        # file can be recreated in the same slot.
+        cur = self.level_id() if self.game_state() == T.STATE_ACTIVE else None
+        ops = SAVE_WATCH.ops
+        if self._lock_swept != (f, ops):
+            self._lock_swept = (f, ops)
+            self._genuine_full = set()
+        for lid in D.LEVEL_ORDER:
+            if lid in locked or lid in self._lock_wrote or lid == cur \
+                    or lid in self._genuine_full:
+                continue
+            a = T.level_block(lid, f) + T.L_SANDWICHES
+            if self._u32(a) != DESPAWN_COUNT:
+                continue
+            n = self._bitmap_count(lid, f)
+            if n is None:
+                continue                # unreadable: ask again next tick
+            n = min(n + self.starting_sandwiches, SANDWICH_GOAL)
+            if n >= SANDWICH_GOAL:
+                self._genuine_full.add(lid)
+                continue
+            self._true_sandwiches[lid] = n
+            if self._w32(a, n):
+                _diag.debug("sandwich lock: %s read %d with nothing holding "
+                            "it -> %d", D.LEVEL_NAME[lid], DESPAWN_COUNT, n)
 
         # Anything that has come UNLOCKED gets the truth back at once,
         # wherever Taz is. The sandwiches do not come back until the level is
