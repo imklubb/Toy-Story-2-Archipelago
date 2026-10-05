@@ -20,7 +20,7 @@ from .locations import (
     SHOP_SLOTS_PER_LEVEL, SHOP_MAX_STOCK, shop_location_name, shop_location_id,
 )
 from .logic_data import COIN_DATA
-from .rules import set_rules, can_access_level
+from .rules import set_rules, can_access_level, gadgets_not_needed
 
 # ── LAUNCHER COMPONENT (custom client) ────────────────────────
 # Register a "Toy Story 2 Client" button in the Archipelago Launcher with the TS2
@@ -307,22 +307,13 @@ COIN_LEVELS = [
 # counter, and all 103 are really there -- so all 103 stay checkable.
 COIN_ECONOMY_CAP = 99
 
-# Items the logic stops NEEDING once skips are turned up, and which therefore
-# should stop being progression at that point.
-#
-# Andy's Neighborhood's Rocket Boots are the case: the Race Token needs them at
-# off and easy, and its hard tier is "(always)". The only other AN locations
-# that mention them -- two Pool Surface coins and the Hidden Token's insane path
-# -- all have a Double Jump route beside it. Verified by expanding every AN
-# location to DNF at each tier and asking whether EVERY term needs the boots: one
-# location at off and easy, none at hard or insane.
-#
-# It matters because a progression item that nothing gates is dead weight in the
-# fill -- it takes a progression slot, drags on progression balancing, and can
-# push a tight token pool into failing to fill.
-SKIP_DEMOTED_ITEMS = {
-    "Rocket Boots - Andy's Neighborhood": 2,   # SKIPS_HARD
-}
+# Gadgets that are progression by default but which this seed's skip level may
+# make unnecessary. Which ones actually are is worked out from the sheet per
+# seed -- see rules.gadgets_not_needed. Fixed order: demotion is greedy, so the
+# order decides which of two interchangeable gadgets stays progression.
+SKIP_DEMOTION_CANDIDATES = tuple(
+    n for n, d in ITEM_TABLE.items()
+    if n in GADGET_ITEMS and d.classification == ItemClassification.progression)
 
 
 def price_thresholds(ceiling: int, n: int, spread: int, rng) -> List[int]:
@@ -568,8 +559,8 @@ class ToyStory2World(World):
         be created' errors)."""
         data = ITEM_TABLE[name]
         cls = data.classification
-        demote_at = SKIP_DEMOTED_ITEMS.get(name)
-        if demote_at is not None and self.options.skips.value >= demote_at:
+        if name in SKIP_DEMOTION_CANDIDATES and name in gadgets_not_needed(
+                self.options.skips.value, SKIP_DEMOTION_CANDIDATES):
             cls = ItemClassification.useful
         return ToyStory2Item(name, cls, data.code, self.player)
 
@@ -1429,6 +1420,7 @@ class ToyStory2World(World):
             "hint_block_sanity":                options.hint_block_sanity.value,
             # QOL
             "skip_cutscenes":                   options.skip_cutscenes.value,
+            "quick_loads":                      options.quick_loads.value,
             "disc_launcher_fill_pockets":       options.disc_launcher_fill_pockets.value,
             "on_screen_item_feed":              options.on_screen_item_feed.value,
             "disable_falling_animation":        options.disable_falling_animation.value,

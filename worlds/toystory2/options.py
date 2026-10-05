@@ -599,6 +599,19 @@ class SkipCutscenes(DefaultOnToggle):
     display_name = "Skip Cutscenes"
 
 
+class QuickLoads(DefaultOnToggle):
+    """Fast-forwards the loading screens when you enter or leave a coin level,
+    and when you enter a boss level, pressing X for you where the game waits for
+    it. Sound is muted while it fast-forwards. Leaving a boss and cutscenes
+    always play at normal speed, and your own emulator speed and sound come back
+    as soon as the load is done.
+
+    You can turn it on or off at any time while playing by typing /speedup in
+    the Toy Story 2 Client ("/speedup on" or "/speedup off" also work). The
+    client says which state it is in each time."""
+    display_name = "Quick Loads"
+
+
 class DisableFallingAnimation(Toggle):
     """Makes it so Buzz always lands on his feet!"""
     display_name = "Disable Falling Animation"
@@ -759,6 +772,7 @@ class ToyStory2Options(PerGameCommonOptions):
     local_filler:                       LocalFiller
     # QOL
     skip_cutscenes:                     SkipCutscenes
+    quick_loads:                        QuickLoads
     disc_launcher_fill_pockets:         DiscLauncherFillPockets
     on_screen_item_feed:                OnScreenItemFeed
     disable_falling_animation:          DisableFallingAnimation
@@ -838,6 +852,7 @@ ts2_option_groups = [
     ]),
     OptionGroup("QOL", [
         SkipCutscenes,
+        QuickLoads,
         DisableFallingAnimation,
         DiscLauncherFillPockets,
         StartEveryLevelWithFullHealth,

@@ -261,6 +261,67 @@ TOY_HINT_LVL_ADDR               = (0x1FEC1E, 1, "MainRAM")   # lua -> client: di
 # no way to show. Marking what is WORTH chasing is the useful thing that colour
 # can say here -- and traps ride along with it, on purpose.
 SHOP_PROG_MASK_ADDR             = (0x1FEC1F, 1, "MainRAM")
+# Quick loads (2.3.2): the /speedup switch. Magic-tagged so boot garbage reads as
+# "on" (the default) rather than as a stray "off": 0xC1 on, 0xC0 off.
+QUICK_LOAD_ADDR                 = (0x1FEC20, 1, "MainRAM")
+QUICK_LOAD_STORE                = "toystory2_quick_loads"   # persistent_store category
+# The seed's Quick Loads option is the starting state. A /speedup during a seed
+# is remembered FOR THAT SEED (keyed by seed name + slot), so reconnecting doesn't
+# undo the player's choice -- and it can never leak into a different seed.
+
+
+def _quick_load_key(ctx) -> Optional[str]:
+    seed = getattr(ctx, "seed_name", None)
+    if not seed:
+        return None
+    return f"{seed}_{getattr(ctx, 'team', 0)}_{getattr(ctx, 'slot', 0)}"
+
+
+def _quick_load_saved(ctx) -> Optional[bool]:
+    key = _quick_load_key(ctx)
+    if key is None:
+        return None
+    try:
+        import Utils
+        v = Utils.persistent_load().get(QUICK_LOAD_STORE, {}).get(key)
+        return None if v is None else bool(v)
+    except Exception:
+        return None
+
+
+def _quick_load_save(ctx, on: bool) -> None:
+    key = _quick_load_key(ctx)
+    if key is None:
+        return
+    try:
+        import Utils
+        Utils.persistent_store(QUICK_LOAD_STORE, key, bool(on))
+    except Exception:
+        pass
+
+
+def _cmd_speedup(self, state: str = "") -> bool:
+    """Toggle Quick Loads: fast-forward the loading screens into and out of coin
+    levels and press X for you. "/speedup on" or "/speedup off" to set it."""
+    handler = getattr(self.ctx, "client_handler", None)
+    if handler is None or not hasattr(handler, "quick_loads"):
+        self.output("Quick Loads: connect to BizHawk with Toy Story 2 loaded first.")
+        return False
+    arg = (state or "").strip().lower()
+    if arg in ("on", "1", "true", "yes"):
+        handler.quick_loads = True
+    elif arg in ("off", "0", "false", "no"):
+        handler.quick_loads = False
+    elif arg == "":
+        handler.quick_loads = not handler.quick_loads
+    else:
+        self.output('Usage: /speedup, /speedup on, or /speedup off')
+        return False
+    _quick_load_save(self.ctx, handler.quick_loads)
+    self.output("Quick Loads are now " + ("ON -- loading screens into and out of coin "
+                "levels are fast-forwarded and X is pressed for you." if handler.quick_loads
+                else "OFF -- loading screens play at normal speed."))
+    return True
 # free: 0x1FEC20 - 0x1FEC3F
 # The item name gets a whole 36-column line to itself, so a recipient's name has
 # to be capped or a long one would eat the item it is attached to. Eight
@@ -391,7 +452,7 @@ LUA_BEACON_BEAT, LUA_BEACON_ERR = 4, 5
 LUA_BEACON_VER                  = 6             # major, minor, patch
 
 # ── environment checks (2.3.0) ──────────────────────────────────────────────
-EXPECTED_LUA_VERSION            = (2, 3, 1)     # must match TS2_VERSION in ts2.lua
+EXPECTED_LUA_VERSION            = (2, 3, 2)     # must match TS2_VERSION in ts2.lua
 MIN_AP_VERSION                  = (0, 6, 4)     # must match archipelago.json
 
 # Disc check. Every address ts2.lua patches is revision-specific, so on the wrong
@@ -1109,6 +1170,8 @@ class ToyStory2Client(BizHawkClient):
     def __init__(self):
         super().__init__()
         self.slot_data: Optional[dict] = None
+        self.quick_loads: bool = True     # set per seed on Connected
+        self._quick_load_announced: bool = False
         self.last_item_index: int = 0
         self.checked_locations: set = set()
         self._rex_baseline_low = None
@@ -1255,6 +1318,14 @@ class ToyStory2Client(BizHawkClient):
                 ctx.game = self.game
                 ctx.items_handling = 0b111  # receive all items
                 ctx.want_slot_data = True
+                # /speedup. BizHawkClient has no hook for game commands, so add it
+                # to the processor's table the moment we know this is our game.
+                try:
+                    cmds = ctx.command_processor.commands
+                    if "speedup" not in cmds:
+                        cmds["speedup"] = _cmd_speedup
+                except Exception:
+                    pass
                 return True
         except Exception:
             pass
@@ -1284,6 +1355,12 @@ class ToyStory2Client(BizHawkClient):
             # repopulates it from the new seed within a tick of connecting -- so
             # clearing it here costs nothing and closes the hole.
             self.checked_locations = set()
+            # Say "Quick Loads: ON/OFF" again on this connection. quick_loads itself
+            # is the PLAYER's preference, not seed state, and deliberately carries.
+            self._quick_load_announced = False
+            _saved = _quick_load_saved(ctx)
+            self.quick_loads = (_saved if _saved is not None
+                                else bool(self.slot_data.get("quick_loads", 1)))
             self.boss_reward_sent = set()
             self.prev_boss_level = -1
             self.death_link_sent = False
@@ -1742,6 +1819,16 @@ class ToyStory2Client(BizHawkClient):
         # function runs every tick, so the bump MUST be gated — bumping every tick
         # made the Lua wipe rex every frame (Rex never sent).
         fresh_connection = bool(getattr(self, "_bump_conn_gen", False))
+
+        # Quick loads switch, every tick (a savestate or reset reverts the byte).
+        try:
+            await write(ctx.bizhawk_ctx, [(QUICK_LOAD_ADDR[0], [0xC1 if self.quick_loads else 0xC0], "MainRAM")])
+        except Exception:
+            pass
+        if not self._quick_load_announced:
+            self._quick_load_announced = True
+            logger.info("Quick Loads: " + ("ON" if self.quick_loads else "OFF") +
+                        "  (type /speedup to turn " + ("off" if self.quick_loads else "on") + ")")
         if fresh_connection:
             self._bump_conn_gen = False
             try:

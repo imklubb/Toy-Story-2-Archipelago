@@ -127,7 +127,7 @@ def has_hover_boots_airport(state: CollectionState, player: int) -> bool:
         skips = state.multiworld.worlds[player].options.skips.value
     except Exception:
         skips = SKIPS_OFF
-    if skips == SKIPS_HARD:
+    if skips >= SKIPS_HARD:          # tiers are nested: Insane includes Hard
         return True
     return has_pole_vault(state, player)
 
@@ -464,6 +464,95 @@ for _loc in ALL_LOCATIONS:
         _parse(_loc.insane) if _loc.insane else None,
         _loc.misc,
     )
+
+# ============================================================
+# GADGETS THE LOGIC NEVER NEEDS AT THIS SKIP LEVEL  (2.3.2)
+# ============================================================
+# A gadget is progression only if some location cannot be reached without it.
+# Skips open other routes, so at higher skip levels some gadgets stop being
+# required anywhere; those are created as USEFUL instead. A progression item
+# that nothing gates is dead weight in the fill: it takes a progression slot,
+# drags on balancing, and can push a tight token pool into failing.
+#
+# Worked out from the sheet, not kept by hand (this replaced a one-entry table
+# for Andy's Neighborhood's Rocket Boots, which it reproduces):
+#   * every location's expression is expanded to its alternatives (DNF) over
+#     the tiers the seed allows -- base logic, plus Easy/Hard/Insane as enabled
+#   * a gadget leaf is resolved to the exact ITEM has_gadget_by_name would
+#     check in that location's level, by asking it (so the two can't disagree)
+#   * gadgets are demoted one at a time: one goes only if, with it AND every
+#     gadget already demoted taken away, every location still has a route.
+#     Two gadgets that are each other's only alternative therefore never both
+#     go -- the first is demoted, the second is then found to be required.
+#   * every location counts, whether or not this seed creates it. Coins are
+#     included with Coinsanity off because Hamm's tokens and shop count them.
+_GADGET_ITEM_CACHE = {}
+
+def _gadget_item_for(leaf: str, level: str) -> Optional[str]:
+    key = (leaf, level)
+    if key not in _GADGET_ITEM_CACHE:
+        seen = []
+        class _Rec:
+            multiworld = None
+            def has(self, name, player, count=1):
+                seen.append(name); return True
+        try:
+            has_gadget_by_name(_Rec(), 0, leaf, level)
+        except Exception:
+            pass
+        items = [n for n in seen if " - " in n and n.split(" - ")[0] in
+                 ("Cosmic Shield", "Rocket Boots", "Disc Launcher", "Grappling Hook", "Hover Boots")]
+        _GADGET_ITEM_CACHE[key] = items[0] if items else None
+    return _GADGET_ITEM_CACHE[key]
+
+def _alternatives(ast, level):
+    """DNF of a parsed expression: a list of frozensets of item names."""
+    k = ast[0]
+    if k == "true":
+        return [frozenset()]
+    if k == "leaf":
+        n = ast[1]
+        if n in _GADGETS:
+            it = _gadget_item_for(n, level)
+            return [frozenset({it})] if it else []
+        return [frozenset({n})]
+    if k == "or":
+        return [t for c in ast[1] for t in _alternatives(c, level)]
+    out = [frozenset()]
+    for c in ast[1]:
+        out = [a | b for a in out for b in _alternatives(c, level)]
+    return out
+
+_ROUTES_CACHE = {}
+
+def _routes_by_location(skips: int):
+    if skips not in _ROUTES_CACHE:
+        table = []
+        for name, (lvl, la, ea, ha, ia, _misc) in _COMPILED.items():
+            terms = list(_alternatives(la, lvl))
+            for tier, a in ((SKIPS_EASY, ea), (SKIPS_HARD, ha), (SKIPS_INSANE, ia)):
+                if a is not None and skips >= tier:
+                    terms += _alternatives(a, lvl)
+            table.append((name, terms))
+        _ROUTES_CACHE[skips] = table
+    return _ROUTES_CACHE[skips]
+
+_DEMOTE_CACHE = {}
+
+def gadgets_not_needed(skips: int, candidates) -> frozenset:
+    """Of `candidates` (gadget item names, in a fixed order), the ones that can
+    be USEFUL at this skip level without stranding any location."""
+    key = (skips, tuple(candidates))
+    if key in _DEMOTE_CACHE:
+        return _DEMOTE_CACHE[key]
+    routes = _routes_by_location(skips)
+    gone = set()
+    for g in candidates:
+        trial = gone | {g}
+        if all((not terms) or any(not (t & trial) for t in terms) for _n, terms in routes):
+            gone = trial
+    _DEMOTE_CACHE[key] = frozenset(gone)
+    return _DEMOTE_CACHE[key]
 
 # Conditional misc gate: "50 Coins and <move-expr> if Coinsanity is off" -- the
 # extra requirement applies only when Coinsanity is disabled (with it on, coins
