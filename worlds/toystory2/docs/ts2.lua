@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Toy Story 2 (PS1) Archipelago - ALL-IN-ONE BizHawk script
 -- ----------------------------------------------------------------------------
--- CONNECTOR VERSION: 2.3.2   <-- must match the .apworld release.
+-- CONNECTOR VERSION: 2.3.3   <-- must match the .apworld release.
 --   If a player reports odd behaviour (e.g. checks sending early), have them
 --   confirm this line. It is also printed in the BizHawk Lua console on load and
 --   again when settings are received, so they can read it back without opening
@@ -28,7 +28,7 @@
 -- Single source of truth for the connector release version (see header). Bump this
 -- in lockstep with the .apworld release. Global so it stays in scope across the
 -- Part 1 / Part 2 do...end blocks without consuming a local slot.
-TS2_VERSION = "2.3.2"
+TS2_VERSION = "2.3.3"
 -- Free-text build tag, printed beside the version on load. NOT parsed anywhere:
 -- the client and the title screen only ever read TS2_VERSION, so a hotfix can
 -- be told apart in a player's console without tripping the version check.
@@ -1893,8 +1893,8 @@ function dj_pad_x()
     local ok, pad = pcall(joypad.get)
     if ok and type(pad) == "table" then
         for name, val in pairs(pad) do
-            if type(name) == "string" and dj_is_cross_name(name) then
-                return val and true or false
+            if type(name) == "string" and type(val) == "boolean" and dj_is_cross_name(name) then
+                return val
             end
         end
     end
@@ -1911,6 +1911,11 @@ end
 -- other PSX cores (which do say "Cross") keep working. Anchored to the end so
 -- nothing else in the pad table -- "Disk Index", "P1 Analog" -- can collide.
 function dj_is_cross_name(n)
+    -- Never an analog axis: "P1 LStick X" also ends in " X". (2.3.2: Quick
+    -- Loads found X by this name and could land on the stick axis instead.)
+    if n:find("Stick", 1, true) or n:find("Analog", 1, true) or n:find("Axis", 1, true) then
+        return false
+    end
     return n:find("Cross", 1, true) ~= nil or n == "X" or n:sub(-2) == " X"
 end
 
@@ -5046,6 +5051,19 @@ QS_BOSS       = {[3]=true,[6]=true,[9]=true,[12]=true,[15]=true}   -- entry only
 -- it has moved at all counts as done too, so a different-shaped load can never
 -- leave the level itself running at 6400%. The probe's slowest step was 108.
 QS_STILL      = 240
+-- After a boss WIN (not Prospector): boss -> its victory screen (35/38/41/44,
+-- counter +1, waits for X) -> level 16 shows the SAVE screen (+6, waits for
+-- Right then X -- Right moves to "don't save"; the cursor does not wrap, so extra
+-- Rights are harmless) -> level select (+4 more). A pause-menu exit from a boss
+-- goes straight to 16 with +6 and needs no button at all. (ts2_load_probe.lua,
+-- Bombs Away and Zurg.)
+QS_WIN_BOSS   = {[3]=true,[6]=true,[9]=true,[12]=true}       -- never Prospector
+QS_VICTORY    = {[35]=true,[38]=true,[41]=true,[44]=true}
+-- 0x0A12F4 reads 128 while the game waits on a prompt and 0 once it takes the
+-- press -- every victory-screen and save-screen X in the probe did exactly that.
+-- Nothing on the save screen is pressed until it reads 128.
+QS_PROMPT     = 0x0A12F4
+QS_SAVE_SETTLE = 60        -- frames after the save screen is up before touching it
 -- Entering: both of these flip on the frame the game takes the X (probe: 2 of 2
 -- entries, and on no gameplay press). Either one ends the pressing.
 QS_TOOK_A, QS_TOOK_B = 0x0A12F4, 0x0A1701   -- 128 -> 0, 64 -> 0
@@ -5066,7 +5084,7 @@ function qs_status()
     if CS_PLAYING then r[#r+1] = "cutscene playing" end
     local q = mainmemory.read_u8(SHARED_TRAP_CUTSCENE)
     if q > 0 then r[#r+1] = "cutscene trap queued ("..q..")" end
-    if #r == 0 then return "ready (map -> coin/boss level, or coin level -> 0)" end
+    if #r == 0 then return "ready (into any level; out of coin levels; out of bosses but Prospector)" end
     return "BLOCKED: "..table.concat(r, ", ")
 end
 -- BizHawk versions differ on the top speed client.speedmode accepts; ask for the
@@ -5105,6 +5123,7 @@ function qs_restore(why)
     end
     qs_unmute()
     if qs.phase then ts2_debug("quick load: done ("..tostring(why)..") after "..qs.frames.." frames") end
+    qs.why = why
     qs.phase, qs.frames, qs.pulse, qs.pulses = nil, 0, 0, 0
 end
 function qs_start(phase)
@@ -5112,6 +5131,7 @@ function qs_start(phase)
     qs.snap = mainmemory.read_u8(A.LEVEL_READY)
     qs.a0, qs.b0 = nil, nil
     qs.ctr, qs.still = qs.snap, 0
+    qs.prompt_seen, qs.save_x, qs.t, qs.rf, qs.xf, qs.wait = false, false, 0, 0, 0, 0
     if not qs.sped then
         qs.prev = cs_read_speed()          -- the player's own speed, to put back
         for _, v in ipairs(QS_SPEED_TRIES) do if qs.prev == v then qs.prev = 100 end end
@@ -5121,20 +5141,59 @@ function qs_start(phase)
     end
     ts2_debug("quick load: "..phase.." (counter "..qs.snap..", speed "..tostring(qs.got)..")")
 end
-function qs_press()
-    -- 3 frames down, 3 up: a press the game sees as a press, repeated
+-- The pad's own name for X. Cores differ: Nymashock calls it "P1 X", others
+-- "P1 Cross" -- dj_is_cross_name accepts both. Every X press goes through here.
+function qs_cross()
     if not qs.cross then
         local ok, pad = pcall(joypad.get)
         if ok and type(pad) == "table" then
-            for name, _ in pairs(pad) do
-                if type(name) == "string" and dj_is_cross_name(name) then qs.cross = name; break end
+            for name, v in pairs(pad) do
+                if type(name) == "string" and type(v) == "boolean" and dj_is_cross_name(name) then
+                    qs.cross = name; break
+                end
             end
         end
-        qs.cross = qs.cross or "P1 Cross"
     end
+    return qs.cross
+end
+function qs_press()
+    -- 3 frames down, 3 up: a press the game sees as a press, repeated
+    if not qs_cross() then return end
     if qs.pulse == 0 then qs.pulses = qs.pulses + 1 end
     if qs.pulse < 3 then pcall(joypad.set, {[qs.cross] = true}) end
     qs.pulse = (qs.pulse + 1) % 6
+end
+
+-- Every digital button on the pad, learned once from joypad.get().
+function qs_buttons()
+    if qs.btns then return qs.btns end
+    local ok, pad = pcall(joypad.get)
+    local list = {}
+    if ok and type(pad) == "table" then
+        for name, v in pairs(pad) do
+            if type(name) == "string" and type(v) == "boolean" then list[#list+1] = name end
+        end
+    end
+    if #list > 0 then qs.btns = list end
+    return list
+end
+function qs_right()          -- the pad's own name for D-Pad Right, or nil
+    if qs.right then return qs.right end
+    for _, n in ipairs(qs_buttons()) do
+        if n:find("Right", 1, true) and (n:find("D-Pad", 1, true) or n:find("Dpad", 1, true)
+                                         or n == "P1 Right" or n == "Right") then
+            qs.right = n; return n
+        end
+    end
+    return nil
+end
+-- Hold every button released except `name` (pressed) this frame: on the save
+-- screen nothing the player does can land on "Yes".
+function qs_lock(name)
+    local t = {}
+    for _, n in ipairs(qs_buttons()) do t[n] = false end
+    if name then t[name] = true end
+    pcall(joypad.set, t)
 end
 
 function qs_update(level)
@@ -5149,12 +5208,17 @@ function qs_update(level)
     if level ~= prev then
         if qs.phase == "leave" and level == MAP_LEVEL_ID then
             qs.phase, qs.snap = "map", mainmemory.read_u8(A.LEVEL_READY)
+        elseif (qs.phase == "victory" or qs.phase == "victory_out") and level == MAP_LEVEL_ID then
+            qs.phase, qs.snap, qs.pulse, qs.pulses = "save", mainmemory.read_u8(A.LEVEL_READY), 0, 0
+            qs.t, qs.rf, qs.xf, qs.wait, qs.save_x = 0, 0, 0, 0, false
         elseif qs.phase then
             qs_restore("unexpected level "..level)
         end
         if not qs.phase and qs_enabled() and not qs_cutscene_busy() then
             if prev == MAP_LEVEL_ID and (QS_COIN[level] or QS_BOSS[level]) then qs_start("enter")
-            elseif QS_COIN[prev] and level == 0 then qs_start("leave") end
+            elseif QS_COIN[prev] and level == 0 then qs_start("leave")
+            elseif QS_WIN_BOSS[prev] and QS_VICTORY[level] then qs_start("victory")
+            elseif QS_WIN_BOSS[prev] and level == MAP_LEVEL_ID then qs_start("boss_menu") end
         end
     end
     if not qs.phase then return end
@@ -5175,6 +5239,56 @@ function qs_update(level)
         -- the level change to the map is the proof this press was taken
         if climbed >= 4 and qs.pulses < 40 then qs_press() end
     elseif qs.phase == "map" then
+        if climbed >= 4 then qs_restore("level select ready") end
+    elseif qs.phase == "boss_menu" then
+        -- straight to the level select: no button, just its +6
+        if climbed >= 6 or (climbed >= 1 and qs.still >= QS_STILL) then qs_restore("level select ready") end
+    elseif qs.phase == "victory" then
+        -- +1, then X once the prompt is up; stop the moment it is taken, so no
+        -- X can carry over towards the save screen
+        if climbed < 1 then return end
+        local pr = mainmemory.read_u8(QS_PROMPT)
+        if pr == 128 then qs.prompt_seen = true end
+        if qs.prompt_seen and pr == 0 then qs.phase = "victory_out"; return end
+        if qs.prompt_seen or qs.still >= QS_STILL then
+            if qs.pulses < 10 or qs.pulse ~= 0 then qs_press() end
+        end
+    elseif qs.phase == "victory_out" then
+        -- taken; nothing pressed while it changes over to the save screen
+    elseif qs.phase == "save" then
+        -- Every button held released for the whole save screen, except ours.
+        if climbed < 6 then qs_lock(nil); return end
+        qs.t = qs.t + 1
+        local pr = mainmemory.read_u8(QS_PROMPT)
+        if qs.t <= QS_SAVE_SETTLE then qs_lock(nil); return end
+        -- Both buttons must be real names on THIS pad, or nothing is pressed
+        -- here at all: a guessed name is silently ignored by BizHawk, which is
+        -- how a Right could land and its X not.
+        if not (qs_right() and qs_cross()) then qs_restore("save screen: pad button names not found"); return end
+        if not qs.save_x then
+            -- Right x3, counted ONLY on frames the prompt is up, so X can never
+            -- go out unless three Rights really reached a waiting menu first.
+            if pr ~= 128 then
+                qs_lock(nil)
+                qs.wait = qs.wait + 1
+                -- never recognised: give the screen back to the player at normal speed
+                if qs.wait > 300 then qs_restore("save screen not recognised") end
+                return
+            end
+            qs.rf = qs.rf + 1
+            if qs.rf <= 18 then qs_lock(((qs.rf - 1) % 6) < 3 and qs_right() or nil); return end
+            if qs.rf <= 24 then qs_lock(nil); return end      -- a beat between Right and X
+            qs.save_x, qs.xf = true, 0
+        end
+        if pr == 0 then                                       -- taken
+            qs.phase, qs.snap = "save_out", ctr
+            qs_lock(nil)
+            return
+        end
+        qs.xf = qs.xf + 1
+        if qs.xf > 60 then qs_restore("save screen did not take X"); return end
+        qs_lock(((qs.xf - 1) % 6) < 3 and qs_cross() or nil)
+    elseif qs.phase == "save_out" then
         if climbed >= 4 then qs_restore("level select ready") end
     end
 end

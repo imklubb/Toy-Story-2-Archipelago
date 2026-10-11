@@ -1,3 +1,15 @@
+# pine.py -- PCSX2 PINE IPC client, vendored unmodified.
+#
+# Taken from the Sly 2 Archipelago implementation by Nikolaj Gade
+#   https://github.com/NikolajDanger/APSly2  (MIT, Copyright (c) 2025 Nikolaj Gade)
+# which built on the Ratchet & Clank 2 Archipelago implementation by Will Becker (evilwb)
+#   https://github.com/evilwb/APRac2  (MIT, Copyright (c) 2024 Will Becker)
+#
+# PINE (Protocol for Instrumentation of Emulators) is by GovanifY:
+#   https://github.com/GovanifY/pine
+#
+# Full license texts are in LICENSE beside this file.
+
 """
 The PINE API.
 This is the client side implementation of the PINE protocol.

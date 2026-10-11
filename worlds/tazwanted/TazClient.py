@@ -84,7 +84,7 @@ DEATH_TEXT = {
 
 # The tracker's tab for everywhere that is not a level.
 TRACKER_HOME = "Main Map"
-CLIENT_VERSION = [1, 1, 0]
+CLIENT_VERSION = [1, 2, 3]
 
 DIFFICULTY_WARNING = (
     "WARNING! You forgot to set your difficulty to the setting matching your "

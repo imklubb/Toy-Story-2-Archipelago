@@ -600,11 +600,12 @@ class SkipCutscenes(DefaultOnToggle):
 
 
 class QuickLoads(DefaultOnToggle):
-    """Fast-forwards the loading screens when you enter or leave a coin level,
-    and when you enter a boss level, pressing X for you where the game waits for
-    it. Sound is muted while it fast-forwards. Leaving a boss and cutscenes
-    always play at normal speed, and your own emulator speed and sound come back
-    as soon as the load is done.
+    """Fast-forwards the loading screens into and out of every level, pressing
+    X for you where the game waits for it. After a boss win it also skips the
+    victory screen and answers the save screen with "don't save". Sound is
+    muted while it fast-forwards. The final fight's ending and cutscenes always
+    play at normal speed, and your own emulator speed and sound come back as
+    soon as the load is done.
 
     You can turn it on or off at any time while playing by typing /speedup in
     the Toy Story 2 Client ("/speedup on" or "/speedup off" also work). The

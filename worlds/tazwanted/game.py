@@ -2374,7 +2374,7 @@ GATE_TEXT = {
 # and set the real capacity here. Fitting alternatives at 10 or fewer:
 # "AP RANDO", "Archi Rando", "AP MODE".
 # Bumped each release; the version line is rebuilt from it.
-AP_VERSION = "1.2.2"
+AP_VERSION = "1.2.3"
 VERSION_LINE = f"Taz Wanted Archipelago Version {AP_VERSION}"
 
 # Each boss door shows a line of advice once its level is unlocked. In Open
