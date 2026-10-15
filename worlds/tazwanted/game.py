@@ -2374,7 +2374,7 @@ GATE_TEXT = {
 # and set the real capacity here. Fitting alternatives at 10 or fewer:
 # "AP RANDO", "Archi Rando", "AP MODE".
 # Bumped each release; the version line is rebuilt from it.
-AP_VERSION = "1.2.3"
+AP_VERSION = "1.2.4"
 VERSION_LINE = f"Taz Wanted Archipelago Version {AP_VERSION}"
 
 # Each boss door shows a line of advice once its level is unlocked. In Open
@@ -5339,6 +5339,72 @@ class Game:
     # arrived one every tenth of a second. That is how the pepper got stuck:
     # the next grant wrote its state before the last teardown had settled.
     EFFECT_GAP = 1.5
+
+    # ...AND THE GAP IS NOT ENOUGH ON ITS OWN, because it starts counting
+    # when an effect is GRANTED, not when it ends. For anything the client
+    # times itself (pepper, invisibility, hiccup, the ice, the squash) that is
+    # covered by active_traps. For anything the GAME runs -- the gum, the
+    # dynamite, the shock -- grant_effect returns None, the client thinks it is
+    # over the moment the request is written, and the next effect fires 1.5s
+    # into it.
+    #
+    # Reported after 1.2.3: several items at once, and the Bubble Gum lifted
+    # Taz into the air forever. The gum runs for several seconds, and what
+    # came 1.5s behind it was free to land on it:
+    #
+    #   pepper, burp, hiccup   write S_STATE directly, which skips whatever the
+    #                          state being left does on the way out -- here,
+    #                          the gum's own ending.
+    #   invisibility, pepper,  write C_POWER_TIME, which is the gum's timer
+    #   hiccup                 too (one float at +0x160, shared by all four).
+    #
+    # So the queue now also waits for Taz to be FINISHED: not in a state the
+    # game itself treats as the middle of something -- GUM_REFUSES_CURRENT,
+    # the same list ICE_WAITS_FOR reuses, which holds the gum, the shock, both
+    # squashes, the pepper and the rest -- not eating dynamite, and with no
+    # powerup flag still raised. Waiting only ever delays an effect; the queue
+    # holds, it never drops.
+    EFFECT_BUSY_STATES = T.GUM_REFUSES_CURRENT | {T.EAT_BAD_FOOD_STATE}
+    # Burp is left out: it is an action rather than a state, and nothing has
+    # measured whether the game lowers its flag again.
+    EFFECT_BUSY_FLAGS = (T.C_BUBBLEGUM, 0x1A0, 0x194, 0x198)
+    # A flag nobody lowers must not stall the queue for good. Past this many
+    # seconds of continuous "busy", the gate stands aside (grant_effect's own
+    # checks still apply) and says so once in the diary.
+    EFFECT_BUSY_CAP = 30.0
+
+    def effect_running(self):
+        """Is the last effect -- or anything like one -- still playing out?"""
+        busy = None
+        st = self.taz_state()
+        if st in self.EFFECT_BUSY_STATES:
+            busy = f"state 0x{st:02X}"
+        else:
+            taz = mem.read_u32(T.TAZ_PTR) if mem else 0
+            c = mem.read_u32(taz + T.O_COSTUME_PTR) \
+                if mem and mem.valid_ptr(taz) else 0
+            if mem and mem.valid_ptr(c):
+                for off in self.EFFECT_BUSY_FLAGS:
+                    try:
+                        if mem.read_u8(c + off):
+                            busy = f"flag +0x{off:X}"
+                            break
+                    except Exception:
+                        pass
+        now = time.time()
+        if busy is None:
+            self._busy_since = None
+            return False
+        if getattr(self, "_busy_since", None) is None:
+            self._busy_since = now
+            self._busy_said = False
+        if now - self._busy_since > self.EFFECT_BUSY_CAP:
+            if not getattr(self, "_busy_said", False):
+                self._busy_said = True
+                _diag.debug("effects: %s has read busy for %.0fs -- no longer "
+                            "waiting on it", busy, now - self._busy_since)
+            return False
+        return True
 
     def force_spin(self):
         """Ask the game to put Taz into a spin. True if the request landed."""

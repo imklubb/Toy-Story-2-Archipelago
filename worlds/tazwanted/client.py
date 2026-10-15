@@ -1464,8 +1464,11 @@ class Client:
                 if g.end_slippery():
                     N.diag.debug("slippery: released the ice, it times out now")
         # One at a time, and not instantly one after another: see EFFECT_GAP.
+        # And not while the last one -- or anything like it -- is still
+        # playing out in the game: see Game.effect_running, and the gum.
         if (self.effect_queue and not self.active_traps
-                and time.time() >= self._effect_after):
+                and time.time() >= self._effect_after
+                and not g.effect_running()):
             effect = self.effect_queue[0]
             until = g.grant_effect(effect)
             if until == "defer":
