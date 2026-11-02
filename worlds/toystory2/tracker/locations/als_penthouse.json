@@ -799,6 +799,91 @@
             "y": 434
           }
         ]
+      },
+      {
+        "name": "Star Command Mission - Race Token",
+        "sections": [
+          {
+            "name": "Al's Penthouse - Star Command Mission - Race Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_penthouse",
+            "x": 707,
+            "y": 806,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hamm's 50 Coins Token",
+        "sections": [
+          {
+            "name": "Al's Penthouse - Star Command Mission - Hamm's 50 Coins Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_penthouse",
+            "x": 193,
+            "y": 525,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Boss Token",
+        "sections": [
+          {
+            "name": "Al's Penthouse - Star Command Mission - Boss Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_penthouse",
+            "x": 1252,
+            "y": 363,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hidden Token",
+        "sections": [
+          {
+            "name": "Al's Penthouse - Star Command Mission - Hidden Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_penthouse",
+            "x": 1102,
+            "y": 806,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Missing Toys Token",
+        "sections": [
+          {
+            "name": "Al's Penthouse - Star Command Mission - Missing Toys Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_penthouse",
+            "x": 439,
+            "y": 806,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
       }
     ]
   }

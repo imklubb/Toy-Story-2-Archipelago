@@ -922,6 +922,91 @@
             "y": 404
           }
         ]
+      },
+      {
+        "name": "Star Command Mission - Race Token",
+        "sections": [
+          {
+            "name": "Andy's Neighborhood - Star Command Mission - Race Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "andys_neighborhood",
+            "x": 833,
+            "y": 573,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hamm's 50 Coins Token",
+        "sections": [
+          {
+            "name": "Andy's Neighborhood - Star Command Mission - Hamm's 50 Coins Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "andys_neighborhood",
+            "x": 530,
+            "y": 449,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Boss Token",
+        "sections": [
+          {
+            "name": "Andy's Neighborhood - Star Command Mission - Boss Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "andys_neighborhood",
+            "x": 443,
+            "y": 242,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hidden Token",
+        "sections": [
+          {
+            "name": "Andy's Neighborhood - Star Command Mission - Hidden Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "andys_neighborhood",
+            "x": 492,
+            "y": 832,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Missing Toys Token",
+        "sections": [
+          {
+            "name": "Andy's Neighborhood - Star Command Mission - Missing Toys Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "andys_neighborhood",
+            "x": 978,
+            "y": 964,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
       }
     ]
   }

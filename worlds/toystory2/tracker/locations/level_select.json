@@ -4243,6 +4243,311 @@
       "y": 57
      }
     ]
+   },
+   {
+    "name": "Andy's House Star Command Missions",
+    "sections": [
+     {
+      "name": "Andy's House - Star Command Mission - Race Token"
+     },
+     {
+      "name": "Andy's House - Star Command Mission - Hamm's 50 Coins Token"
+     },
+     {
+      "name": "Andy's House - Star Command Mission - Boss Token"
+     },
+     {
+      "name": "Andy's House - Star Command Mission - Hidden Token"
+     },
+     {
+      "name": "Andy's House - Star Command Mission - Missing Toys Token"
+     },
+     {
+      "name": "Andy's House - Star Command Mission - Give Potato Head His Ear"
+     }
+    ],
+    "map_locations": [
+     {
+      "map": "level_select",
+      "x": 300,
+      "y": 96,
+      "size": 12,
+      "shape": "trapezoid"
+     }
+    ]
+   },
+   {
+    "name": "Andy's Neighborhood Star Command Missions",
+    "sections": [
+     {
+      "name": "Andy's Neighborhood - Star Command Mission - Race Token"
+     },
+     {
+      "name": "Andy's Neighborhood - Star Command Mission - Hamm's 50 Coins Token"
+     },
+     {
+      "name": "Andy's Neighborhood - Star Command Mission - Boss Token"
+     },
+     {
+      "name": "Andy's Neighborhood - Star Command Mission - Hidden Token"
+     },
+     {
+      "name": "Andy's Neighborhood - Star Command Mission - Missing Toys Token"
+     }
+    ],
+    "map_locations": [
+     {
+      "map": "level_select",
+      "x": 643,
+      "y": 96,
+      "size": 12,
+      "shape": "trapezoid"
+     }
+    ]
+   },
+   {
+    "name": "Construction Yard Star Command Missions",
+    "sections": [
+     {
+      "name": "Construction Yard - Star Command Mission - Race Token"
+     },
+     {
+      "name": "Construction Yard - Star Command Mission - Hamm's 50 Coins Token"
+     },
+     {
+      "name": "Construction Yard - Star Command Mission - Boss Token"
+     },
+     {
+      "name": "Construction Yard - Star Command Mission - Hidden Token"
+     },
+     {
+      "name": "Construction Yard - Star Command Mission - Missing Toys Token"
+     },
+     {
+      "name": "Construction Yard - Star Command Mission - Give Potato Head His Eye"
+     }
+    ],
+    "map_locations": [
+     {
+      "map": "level_select",
+      "x": 990,
+      "y": 96,
+      "size": 12,
+      "shape": "trapezoid"
+     }
+    ]
+   },
+   {
+    "name": "Alleys and Gullies Star Command Missions",
+    "sections": [
+     {
+      "name": "Alleys and Gullies - Star Command Mission - Race Token"
+     },
+     {
+      "name": "Alleys and Gullies - Star Command Mission - Hamm's 50 Coins Token"
+     },
+     {
+      "name": "Alleys and Gullies - Star Command Mission - Boss Token"
+     },
+     {
+      "name": "Alleys and Gullies - Star Command Mission - Hidden Token"
+     },
+     {
+      "name": "Alleys and Gullies - Star Command Mission - Missing Toys Token"
+     }
+    ],
+    "map_locations": [
+     {
+      "map": "level_select",
+      "x": 1320,
+      "y": 96,
+      "size": 12,
+      "shape": "trapezoid"
+     }
+    ]
+   },
+   {
+    "name": "Al's Toy Barn Star Command Missions",
+    "sections": [
+     {
+      "name": "Al's Toy Barn - Star Command Mission - Race Token"
+     },
+     {
+      "name": "Al's Toy Barn - Star Command Mission - Hamm's 50 Coins Token"
+     },
+     {
+      "name": "Al's Toy Barn - Star Command Mission - Boss Token"
+     },
+     {
+      "name": "Al's Toy Barn - Star Command Mission - Hidden Token"
+     },
+     {
+      "name": "Al's Toy Barn - Star Command Mission - Missing Toys Token"
+     },
+     {
+      "name": "Al's Toy Barn - Star Command Mission - Give Potato Head His Arm"
+     }
+    ],
+    "map_locations": [
+     {
+      "map": "level_select",
+      "x": 1562,
+      "y": 96,
+      "size": 12,
+      "shape": "trapezoid"
+     }
+    ]
+   },
+   {
+    "name": "Al's Space Land Star Command Missions",
+    "sections": [
+     {
+      "name": "Al's Space Land - Star Command Mission - Race Token"
+     },
+     {
+      "name": "Al's Space Land - Star Command Mission - Hamm's 50 Coins Token"
+     },
+     {
+      "name": "Al's Space Land - Star Command Mission - Boss Token"
+     },
+     {
+      "name": "Al's Space Land - Star Command Mission - Hidden Token"
+     },
+     {
+      "name": "Al's Space Land - Star Command Mission - Missing Toys Token"
+     }
+    ],
+    "map_locations": [
+     {
+      "map": "level_select",
+      "x": 308,
+      "y": 426,
+      "size": 12,
+      "shape": "trapezoid"
+     }
+    ]
+   },
+   {
+    "name": "Elevator Hop Star Command Missions",
+    "sections": [
+     {
+      "name": "Elevator Hop - Star Command Mission - Race Token"
+     },
+     {
+      "name": "Elevator Hop - Star Command Mission - Hamm's 50 Coins Token"
+     },
+     {
+      "name": "Elevator Hop - Star Command Mission - Boss Token"
+     },
+     {
+      "name": "Elevator Hop - Star Command Mission - Hidden Token"
+     },
+     {
+      "name": "Elevator Hop - Star Command Mission - Missing Toys Token"
+     },
+     {
+      "name": "Elevator Hop - Star Command Mission - Give Potato Head His Foot"
+     }
+    ],
+    "map_locations": [
+     {
+      "map": "level_select",
+      "x": 607,
+      "y": 429,
+      "size": 12,
+      "shape": "trapezoid"
+     }
+    ]
+   },
+   {
+    "name": "Al's Penthouse Star Command Missions",
+    "sections": [
+     {
+      "name": "Al's Penthouse - Star Command Mission - Race Token"
+     },
+     {
+      "name": "Al's Penthouse - Star Command Mission - Hamm's 50 Coins Token"
+     },
+     {
+      "name": "Al's Penthouse - Star Command Mission - Boss Token"
+     },
+     {
+      "name": "Al's Penthouse - Star Command Mission - Hidden Token"
+     },
+     {
+      "name": "Al's Penthouse - Star Command Mission - Missing Toys Token"
+     }
+    ],
+    "map_locations": [
+     {
+      "map": "level_select",
+      "x": 970,
+      "y": 426,
+      "size": 12,
+      "shape": "trapezoid"
+     }
+    ]
+   },
+   {
+    "name": "Airport Infiltration Star Command Missions",
+    "sections": [
+     {
+      "name": "Airport Infiltration - Star Command Mission - Race Token"
+     },
+     {
+      "name": "Airport Infiltration - Star Command Mission - Hamm's 50 Coins Token"
+     },
+     {
+      "name": "Airport Infiltration - Star Command Mission - Boss Token"
+     },
+     {
+      "name": "Airport Infiltration - Star Command Mission - Hidden Token"
+     },
+     {
+      "name": "Airport Infiltration - Star Command Mission - Missing Toys Token"
+     },
+     {
+      "name": "Airport Infiltration - Star Command Mission - Give Potato Head His Mouth"
+     }
+    ],
+    "map_locations": [
+     {
+      "map": "level_select",
+      "x": 1276,
+      "y": 424,
+      "size": 12,
+      "shape": "trapezoid"
+     }
+    ]
+   },
+   {
+    "name": "Tarmac Trouble Star Command Missions",
+    "sections": [
+     {
+      "name": "Tarmac Trouble - Star Command Mission - Race Token"
+     },
+     {
+      "name": "Tarmac Trouble - Star Command Mission - Hamm's 50 Coins Token"
+     },
+     {
+      "name": "Tarmac Trouble - Star Command Mission - Boss Token"
+     },
+     {
+      "name": "Tarmac Trouble - Star Command Mission - Hidden Token"
+     },
+     {
+      "name": "Tarmac Trouble - Star Command Mission - Missing Toys Token"
+     }
+    ],
+    "map_locations": [
+     {
+      "map": "level_select",
+      "x": 1530,
+      "y": 430,
+      "size": 12,
+      "shape": "trapezoid"
+     }
+    ]
    }
   ]
  }

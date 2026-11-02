@@ -826,6 +826,108 @@
             "y": 427
           }
         ]
+      },
+      {
+        "name": "Star Command Mission - Race Token",
+        "sections": [
+          {
+            "name": "Construction Yard - Star Command Mission - Race Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "construction_yard",
+            "x": 484,
+            "y": 392,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hamm's 50 Coins Token",
+        "sections": [
+          {
+            "name": "Construction Yard - Star Command Mission - Hamm's 50 Coins Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "construction_yard",
+            "x": 463,
+            "y": 762,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Boss Token",
+        "sections": [
+          {
+            "name": "Construction Yard - Star Command Mission - Boss Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "construction_yard",
+            "x": 1042,
+            "y": 944,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hidden Token",
+        "sections": [
+          {
+            "name": "Construction Yard - Star Command Mission - Hidden Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "construction_yard",
+            "x": 1164,
+            "y": 713,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Missing Toys Token",
+        "sections": [
+          {
+            "name": "Construction Yard - Star Command Mission - Missing Toys Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "construction_yard",
+            "x": 869,
+            "y": 762,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Give Potato Head His Eye",
+        "sections": [
+          {
+            "name": "Construction Yard - Star Command Mission - Give Potato Head His Eye"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "construction_yard",
+            "x": 1164,
+            "y": 509,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
       }
     ]
   }

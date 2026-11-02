@@ -248,6 +248,32 @@ def boss_defeats(state: CollectionState, player: int) -> int:
 # LEVEL ACCESS RULES
 # ============================================================
 
+def missions_met(state: CollectionState, player: int, world: "ToyStory2World") -> bool:
+    """Star Command Missions (3.0.0): enough Mission Stars for the goal.
+
+    Combined: a plain count of the Mission Star item. Per category: how many of
+    that category's missions are reachable -- reaching a mission's location is
+    exactly what earns its star, and the stars themselves are identical, so the
+    location is the only thing that says which category one came from."""
+    required = getattr(world, "_mission_required", None) or {}
+    if not required:
+        return True
+    if "combined" in required:
+        return state.count("Mission Star", player) >= required["combined"]
+    for cat, need in required.items():
+        if need <= 0:
+            continue
+        got = 0
+        for m in world._missions:
+            if m.category == cat and state.can_reach(m.location, "Location", player):
+                got += 1
+                if got >= need:
+                    break
+        if got < need:
+            return False
+    return True
+
+
 def final_showdown_goal_met(state: CollectionState, player: int, world: "ToyStory2World") -> bool:
     """Open mode: whether the Prospector Showdown is reachable, based on the
     chosen GOAL CONDITIONS. This mirrors the in-game unlock (computed in
@@ -266,6 +292,10 @@ def final_showdown_goal_met(state: CollectionState, player: int, world: "ToyStor
     if needs_bosses and boss_defeats(state, player) < options.defeated_bosses_required.value:
         return False
     if needs_unlock and not state.has("Final Showdown Unlock", player):
+        return False
+    # Missions are part of the goal, and in open mode the goal is what opens
+    # the Final Showdown (the client publishes the same thing to the game).
+    if not missions_met(state, player, world):
         return False
     return True
 
@@ -349,7 +379,10 @@ def can_access_level(state: CollectionState, player: int, level: str, world: "To
             return zurg_def()
         # Area 4 boss / final
         elif level == "Prospector Showdown":
-            return zurg_def() and toks >= options.linear_final_showdown_token_gate.value
+            # Star Command Missions (3.0.0) keep it shut until the stars are in,
+            # exactly as the Lua does with the client's missions byte.
+            return (zurg_def() and toks >= options.linear_final_showdown_token_gate.value
+                    and missions_met(state, player, world))
     return False
 
 # ============================================================
@@ -464,6 +497,29 @@ for _loc in ALL_LOCATIONS:
         _parse(_loc.insane) if _loc.insane else None,
         _loc.misc,
     )
+
+# PLANE BOXES (3.0.0): breaking a plane box awards every plane coin in the same
+# level + area (the client sends them as if the planes had been shot down). So a
+# plane coin is reachable by its own route OR its box's, tier by tier. Keyed on
+# the same (level, area) the client groups planes by.
+def _either(a, b):
+    if a is None:
+        return b
+    if b is None:
+        return a
+    return ("or", [a, b])
+
+PLANE_BOX_OF = {}   # plane coin name -> its box's name
+for _box in ALL_LOCATIONS:
+    if _box.kind != "plane_box":
+        continue
+    for _pl in ALL_LOCATIONS:
+        if _pl.kind == "plane" and _pl.level == _box.level and _pl.area == _box.area:
+            PLANE_BOX_OF[_pl.name] = _box.name
+for _pn, _bn in PLANE_BOX_OF.items():
+    _p, _b = _COMPILED[_pn], _COMPILED[_bn]
+    _COMPILED[_pn] = (_p[0], _either(_p[1], _b[1]), _either(_p[2], _b[2]),
+                      _either(_p[3], _b[3]), _either(_p[4], _b[4]), _p[5])
 
 # ============================================================
 # GADGETS THE LOGIC NEVER NEEDS AT THIS SKIP LEVEL  (2.3.2)
@@ -845,6 +901,10 @@ def goal_rule(state: CollectionState, player: int, world: "ToyStory2World") -> b
     if not can_access_level(state, player, "Prospector Showdown", world):
         return False
 
+    # Star Command Missions ride on top of every goal, both modes.
+    if not missions_met(state, player, world):
+        return False
+
     if mode == GAME_MODE_LINEAR:
         return True
 
@@ -945,6 +1005,21 @@ def set_rules(world: "ToyStory2World") -> None:
     # rule()'s KeyError guard, so this single loop is safe for every option combo.
     for _loc in ALL_LOCATIONS:
         rule(_loc.name, location_access_rule(_loc.name, world))
+
+    # ── STAR COMMAND MISSIONS ───────────────────────────────────
+    # A mission's location is reachable exactly when its underlying check is:
+    # same region (the mission's level), same rule. Done after the loop above so
+    # the underlying rule is already attached. Hamm-under-Shopsanity missions
+    # ARE the shop slot, which already has its rule.
+    for m in getattr(world, "_missions", ()) or ():
+        if m.shop:
+            continue
+        try:
+            under = multiworld.get_location(m.check, player)
+            mloc = multiworld.get_location(m.location, player)
+        except KeyError:
+            continue
+        mloc.access_rule = (lambda state, u=under: u.access_rule(state))
 
     # ── GOAL / VICTORY ──────────────────────────────────────────
     # "Prospector Showdown - Defeat GOAL" is created in code (not in the sheet)

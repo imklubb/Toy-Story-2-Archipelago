@@ -44,7 +44,7 @@ class PizzaPlanetTokenPool(Range):
     """Determines how many Pizza Planet Tokens are in the item pool.
     Highly recommend adding more sanities the more tokens you add."""
     display_name = "Pizza Planet Token Pool"
-    range_start = 30
+    range_start = 1
     range_end = 99
     default = 50
 
@@ -108,7 +108,7 @@ class FinalShowdownTokenGate(Range):
     more sanities (Coinsanity, Lifesanity, Batterysanity, etc.) if you want
     higher gates to stick."""
     display_name = "Final Showdown Token Gate"
-    range_start = 10
+    range_start = 1
     range_end = 99
     default = 20
 
@@ -156,7 +156,7 @@ class SlimeTimeTokenGate(Range):
     more sanities (Coinsanity, Lifesanity, Batterysanity, etc.) if you want
     higher gates to stick."""
     display_name = "Slime Time Token Gate"
-    range_start = 5
+    range_start = 2
     range_end = 40
     default = 5
 
@@ -174,7 +174,7 @@ class ToyBarnEncounterTokenGate(Range):
     more sanities (Coinsanity, Lifesanity, Batterysanity, etc.) if you want
     higher gates to stick."""
     display_name = "Toy Barn Encounter Token Gate"
-    range_start = 10
+    range_start = 3
     range_end = 60
     default = 10
 
@@ -192,7 +192,7 @@ class EvilEmperorZurgTokenGate(Range):
     more sanities (Coinsanity, Lifesanity, Batterysanity, etc.) if you want
     higher gates to stick."""
     display_name = "The Evil Emperor Zurg Token Gate"
-    range_start = 15
+    range_start = 4
     range_end = 80
     default = 15
 
@@ -209,7 +209,7 @@ class LinearFinalShowdownTokenGate(Range):
     more sanities (Coinsanity, Lifesanity, Batterysanity, etc.) if you want
     higher gates to stick."""
     display_name = "Final Showdown Token Gate"
-    range_start = 20
+    range_start = 5
     range_end = 99
     default = 20
 
@@ -410,17 +410,17 @@ class HammShopPriceSpread(Choice):
     default = 0
 
 
-class HammShopHints(Toggle):
+class HammShopHints(DefaultOnToggle):
     """If Hamm Checks is not set to Shopsanity, this does nothing.
 
-    Off (the default) keeps his stock private. The page shows each slot's CLASS
-    instead of its name - "progressive item", "useful item", "filler item" -
-    which is still enough to judge whether a slot is worth combing the level for,
-    without telling you what it is.
+    On (the default), talking to Hamm for the first time in a level hints
+    everything he is holding there, so the whole multiworld can see it and not
+    just the player standing in front of him.
 
-    Turn it on and talking to Hamm for the first time in a level hints everything
-    he is holding there, so the whole multiworld can see it and not just the
-    player standing in front of him.
+    Off keeps his stock private. The page shows each slot's CLASS instead of its
+    name - "progressive item", "useful item", "filler item" - which is still
+    enough to judge whether a slot is worth combing the level for, without
+    telling you what it is.
 
     The recipient is shown either way, so you can see whose item a slot is
     holding even when you cannot see what it is."""
@@ -471,7 +471,7 @@ class MissingToyBundleSize(Choice):
     default = 1
 
 
-class MissingToyRewardHint(Toggle):
+class MissingToyRewardHint(DefaultOnToggle):
     """The character who wants the missing toys tells you what you will get.
 
     Every seed already replaces the "pizza planet token" in their dialog with
@@ -479,13 +479,28 @@ class MissingToyRewardHint(Toggle):
     "useful item", "filler item" -- so it is always worth knowing whether the
     five toys are worth chasing yet.
 
-    Turn this on and they name the item outright instead of its class, and
+    On (the default), they name the item outright instead of its class, and
     talking to them hints it for the whole multiworld, exactly as Hamm does with
     his shop under Shopsanity. Off, the reward stays a surprise and nothing is
     hinted.
 
     As in the shop, a trap always claims to be a "progressive item"."""
     display_name = "Missing Toy Reward Hint"
+
+
+class PotatoHeadRewardHint(DefaultOnToggle):
+    """Mr. Potato Head tells you what you will get for his missing part.
+
+    Every seed already has him say who the reward is for and what KIND of
+    thing it is -- "progressive item", "useful item", "filler item" -- in place
+    of "an ap item", the same way the missing toy owners do.
+
+    On (the default), he names the item outright instead of its class, and
+    talking to him hints it for the whole multiworld, exactly like the Missing
+    Toy Reward Hint. Off, the reward stays a surprise and nothing is hinted.
+
+    A trap always claims to be a "progressive item"."""
+    display_name = "Potato Head Reward Hint"
 
 
 class FillerReplacedWithTraps(Range):
@@ -629,6 +644,23 @@ class StartEveryLevelWithFullHealth(DefaultOnToggle):
     display_name = "Start Every Level With Full Health"
 
 
+class EasierBatteryPlacement(Choice):
+    """Moves two awkwardly placed batteries somewhere easier to get to. Mostly
+    matters with Batterysanity on, but the batteries move either way.
+
+    Alleys and Gullies: the boss-arena battery is lowered.
+    Andy's Neighborhood: the Top of Tree battery is moved to an easier spot.
+
+    Logic is the same either way -- the new spots need nothing the old ones
+    didn't."""
+    display_name = "Easier Battery Placement"
+    option_none = 0
+    option_alleys_and_gullies = 1
+    option_andys_neighborhood = 2
+    option_both = 3
+    default = 1
+
+
 class NeverGameOver(DefaultOnToggle):
     """No longer forces the game to reset on game over. Instead if you're one
     hit away with no lives, you're booted back to the map with 5 lives. Highly
@@ -718,6 +750,98 @@ class DeathLink(Toggle):
 # PER GAME OPTIONS
 # ============================================================
 
+
+
+# ============================================================
+# STAR COMMAND MISSIONS (3.0.0)
+# ============================================================
+# An extra goal on top of the normal one. Each category below can be switched
+# on; it then draws "Pool" missions at random from the checks of that kind, and
+# the goal needs "Required" of them done. Every mission done earns a Mission
+# Star on top of the check's own item. The client's Missions tab lists yours,
+# level by level.
+
+def _mission_options(key: str, label: str, what: str, count: int, pool: int, req: int):
+    on = type(f"{key.title().replace('_', '')}Missions", (Toggle,), {
+        "__doc__": f"""Star Command Missions: {label}.
+
+    Turns {what} into missions. The seed picks a pool of them at random (see
+    {label} Mission Pool); completing one earns a Mission Star on top of its
+    normal item, and the goal also needs {label} Missions Required of them.
+
+    Ignored (except for which kinds can be drawn) when Combine Mission Pools is
+    on.""",
+        "display_name": f"{label} Missions",
+    })
+    size = type(f"{key.title().replace('_', '')}MissionPool", (Range,), {
+        "__doc__": f"""How many {label} missions the seed picks, out of the {count} there are.""",
+        "display_name": f"{label} Mission Pool",
+        "range_start": 1, "range_end": count, "default": pool,
+    })
+    need = type(f"{key.title().replace('_', '')}MissionsRequired", (Range,), {
+        "__doc__": f"""How many of your {label} missions the goal needs. Can't be more than
+    the pool; a higher number is lowered to the pool size.""",
+        "display_name": f"{label} Missions Required",
+        "range_start": 1, "range_end": count, "default": req,
+    })
+    return on, size, need
+
+
+RaceMissions, RaceMissionPool, RaceMissionsRequired = _mission_options(
+    "race", "Race Token", "every level's Race Token", 10, 5, 3)
+HammMissions, HammMissionPool, HammMissionsRequired = _mission_options(
+    "hamm", "Hamm", "Hamm's 50 Coins Token in every level (with Shopsanity: the most "
+    "expensive item in each Hamm's Shop, which then always IS the Mission Star; "
+    "with Hamm Checks off there is nothing to draw)", 10, 5, 3)
+BossMissions, BossMissionPool, BossMissionsRequired = _mission_options(
+    "boss", "Boss Token", "every level's Boss Token", 10, 5, 3)
+HiddenMissions, HiddenMissionPool, HiddenMissionsRequired = _mission_options(
+    "hidden", "Hidden Token", "every level's Hidden (puzzle) Token", 10, 5, 3)
+MissingToysMissions, MissingToysMissionPool, MissingToysMissionsRequired = _mission_options(
+    "missing_toys", "Missing Toys", "every level's Missing Toys Token", 10, 5, 3)
+PotatoHeadMissions, PotatoHeadMissionPool, PotatoHeadMissionsRequired = _mission_options(
+    "potato_head", "Returning Parts", "giving Mr. Potato Head back each of his parts", 5, 3, 2)
+
+
+class CombineMissionPools(Toggle):
+    """Star Command Missions: one shared pool instead of one per category.
+
+    The seed draws Combined Mission Pool missions from every category you
+    switched on, and the goal needs Combined Missions Required of them in
+    total, whatever kind they are. Each category's own Pool and Required are
+    ignored."""
+    display_name = "Combine Mission Pools"
+
+
+class CombinedMissionPool(Range):
+    """With Combine Mission Pools on: how many missions the seed picks, from all
+    the categories switched on. Lowered to how many those categories have."""
+    display_name = "Combined Mission Pool"
+    range_start = 1
+    range_end = 55
+    default = 15
+
+
+class CombinedMissionsRequired(Range):
+    """With Combine Mission Pools on: how many Mission Stars the goal needs.
+    Lowered to the pool size if higher."""
+    display_name = "Combined Missions Required"
+    range_start = 1
+    range_end = 55
+    default = 10
+
+
+MISSION_OPTION_CLASSES = [
+    RaceMissions, RaceMissionPool, RaceMissionsRequired,
+    HammMissions, HammMissionPool, HammMissionsRequired,
+    BossMissions, BossMissionPool, BossMissionsRequired,
+    HiddenMissions, HiddenMissionPool, HiddenMissionsRequired,
+    MissingToysMissions, MissingToysMissionPool, MissingToysMissionsRequired,
+    PotatoHeadMissions, PotatoHeadMissionPool, PotatoHeadMissionsRequired,
+    CombineMissionPools, CombinedMissionPool, CombinedMissionsRequired,
+]
+
+
 @dataclass
 class ToyStory2Options(PerGameCommonOptions):
     # Item & Location (opt-in: not auto-added by AP, must be declared to work)
@@ -727,6 +851,7 @@ class ToyStory2Options(PerGameCommonOptions):
     skips:                              Skips
     missing_toy_bundle_size:            MissingToyBundleSize
     missing_toy_reward_hint:           MissingToyRewardHint
+    potato_head_reward_hint:            PotatoHeadRewardHint
     # Pizza Planet Tokens
     pizza_planet_token_pool:            PizzaPlanetTokenPool
     # Open Mode
@@ -742,6 +867,28 @@ class ToyStory2Options(PerGameCommonOptions):
     toy_barn_encounter_token_gate:      ToyBarnEncounterTokenGate
     evil_emperor_zurg_token_gate:       EvilEmperorZurgTokenGate
     linear_final_showdown_token_gate:   LinearFinalShowdownTokenGate
+    # Star Command Missions
+    race_missions:                      RaceMissions
+    race_mission_pool:                  RaceMissionPool
+    race_missions_required:             RaceMissionsRequired
+    hamm_missions:                      HammMissions
+    hamm_mission_pool:                  HammMissionPool
+    hamm_missions_required:             HammMissionsRequired
+    boss_missions:                      BossMissions
+    boss_mission_pool:                  BossMissionPool
+    boss_missions_required:             BossMissionsRequired
+    hidden_missions:                    HiddenMissions
+    hidden_mission_pool:                HiddenMissionPool
+    hidden_missions_required:           HiddenMissionsRequired
+    missing_toys_missions:              MissingToysMissions
+    missing_toys_mission_pool:          MissingToysMissionPool
+    missing_toys_missions_required:     MissingToysMissionsRequired
+    potato_head_missions:               PotatoHeadMissions
+    potato_head_mission_pool:           PotatoHeadMissionPool
+    potato_head_missions_required:      PotatoHeadMissionsRequired
+    combine_mission_pools:              CombineMissionPools
+    combined_mission_pool:              CombinedMissionPool
+    combined_missions_required:         CombinedMissionsRequired
     # Sanity
     movesanity:                         Movesanity
     coinsanity:                         Coinsanity
@@ -779,6 +926,7 @@ class ToyStory2Options(PerGameCommonOptions):
     disable_falling_animation:          DisableFallingAnimation
     start_every_level_with_full_health: StartEveryLevelWithFullHealth
     never_game_over:                    NeverGameOver
+    easier_battery_placement:           EasierBatteryPlacement
     # Music Randomizer
     music_randomizer_mode:              MusicRandomizerMode
     oops_all_bangers_song:              OopsAllBangersSong
@@ -797,6 +945,7 @@ ts2_option_groups = [
         Skips,
         MissingToyBundleSize,
         MissingToyRewardHint,
+        PotatoHeadRewardHint,
     ]),
     OptionGroup("Pizza Planet Tokens", [
         PizzaPlanetTokenPool,
@@ -816,6 +965,7 @@ ts2_option_groups = [
         EvilEmperorZurgTokenGate,
         LinearFinalShowdownTokenGate,
     ]),
+    OptionGroup("Star Command Missions", MISSION_OPTION_CLASSES),
     OptionGroup("Sanity", [
         Movesanity,
         Lifesanity,
@@ -858,6 +1008,7 @@ ts2_option_groups = [
         DiscLauncherFillPockets,
         StartEveryLevelWithFullHealth,
         NeverGameOver,
+        EasierBatteryPlacement,
         OnScreenItemFeed,
     ]),
     OptionGroup("Music Randomizer", [

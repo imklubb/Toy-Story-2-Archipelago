@@ -251,6 +251,21 @@ TOY_NAME_LVL_ADDR               = (0x1FEBF9, 1, "MainRAM")   # level the buffer 
 TOY_NAME_BASE                   = 0x1FEBFA                   # 36 bytes, "owner|item"
 TOY_HINT_LVL_ADDR               = (0x1FEC1E, 1, "MainRAM")   # lua -> client: dialog opened here
 
+# ── POTATO HEAD REWARD (3.0.0) ───────────────────────────────
+# Potato Head says what he gives for his part, exactly like the missing toy
+# owners. Its own buffer, because every Potato Head level also has a toy owner.
+# Above the 2.3.0 top of the shared block, in the same probed free run.
+POTATO_NAME_LVL_ADDR            = (0x1FEC40, 1, "MainRAM")   # level the buffer describes
+POTATO_NAME_BASE                = 0x1FEC41                   # 36 bytes, "owner|item"
+POTATO_HINT_LVL_ADDR            = (0x1FEC65, 1, "MainRAM")   # lua -> client: offer shown here
+POTATO_LOC_BY_LEVEL = {
+    1:  "Andy's House - Give Potato Head His Ear",
+    4:  "Construction Yard - Give Potato Head His Eye",
+    7:  "Al's Toy Barn - Give Potato Head His Arm",
+    10: "Elevator Hop - Give Potato Head His Foot",
+    13: "Airport Infiltration - Give Potato Head His Mouth",
+}
+
 # Which shop slots READ AS a progressive item -- progression, or a trap, which
 # claims to be one. One bit per slot, bit 0 = slot 1. Tagged by the same
 # SHOP_NAME_LVL_ADDR the names are, and published in the same write, so the Lua
@@ -265,6 +280,25 @@ SHOP_PROG_MASK_ADDR             = (0x1FEC1F, 1, "MainRAM")
 # "on" (the default) rather than as a stray "off": 0xC1 on, 0xC0 off.
 QUICK_LOAD_ADDR                 = (0x1FEC20, 1, "MainRAM")
 QUICK_LOAD_STORE                = "toystory2_quick_loads"   # persistent_store category
+# Feature flags (3.0.0), client -> lua. High nibble 0xB tags a value the client
+# wrote, so boot garbage reads as "no flags". bit0/bit1 = Easier Battery
+# Placement (Alleys and Gullies / Andy's Neighborhood) -- the option's value is
+# already that bit pattern.
+FEATURE_ADDR                    = (0x1FEC21, 1, "MainRAM")
+FEATURE_TAG                     = 0xB0
+# Star Command Missions state (3.0.0), client -> lua, written every tick in both
+# modes. 0xD0 tag | bit0 seed has missions | bit1 enough stars. The Lua keeps the
+# LINEAR Final Showdown locked while bit0 is set and bit1 is not (in OPEN mode the
+# missions are already part of the goal flag that opens it). The next byte is how
+# many stars are still short, for the map label and popup.
+MISSIONS_ADDR                   = (0x1FEC22, 1, "MainRAM")
+MISSIONS_NEED_ADDR              = (0x1FEC23, 1, "MainRAM")
+MISSIONS_TAG                    = 0xD0
+# Level-live (3.0.0), lua -> client: the level id once the level has loaded and
+# Buzz is in play (the Lua's buzz_moved), 0 otherwise. Enemy "seen alive"
+# sightings during the client's settle guard are only trusted while this
+# matches the level, so load-window garbage can never count as a live enemy.
+LEVEL_LIVE_ADDR                 = (0x1FEC24, 1, "MainRAM")
 # The seed's Quick Loads option is the starting state. A /speedup during a seed
 # is remembered FOR THAT SEED (keyed by seed name + slot), so reconnecting doesn't
 # undo the player's choice -- and it can never leak into a different seed.
@@ -300,6 +334,85 @@ def _quick_load_save(ctx, on: bool) -> None:
         pass
 
 
+def _cmd_missions(self) -> bool:
+    """List your Star Command Missions, level by level."""
+    handler = getattr(self.ctx, "client_handler", None)
+    if handler is None or not hasattr(handler, "missions_text"):
+        self.output("Connect to BizHawk with Toy Story 2 loaded first.")
+        return False
+    self.output(handler.missions_text(self.ctx, markup=False))
+    return True
+
+
+def ts2_add_missions_tab(manager) -> None:
+    """Give the client window a "Missions" tab (3.0.0) -- but only while the
+    connected slot actually has Star Command Missions. Called from the
+    GameManager's build(), before any slot is known, so it just starts a
+    once-a-second check: the tab appears when a slot with missions connects,
+    and goes again if the client is reconnected to a slot without them.
+    Does nothing if Kivy is not what it expects, so a GUI difference can never
+    stop the client from starting -- /missions works either way."""
+    try:
+        from kivy.clock import Clock
+        from kivy.metrics import dp
+        from kivy.uix.scrollview import ScrollView
+        try:
+            from kivymd.uix.label import MDLabel
+            label = MDLabel(text="", markup=True, adaptive_height=True,
+                            padding=(dp(14), dp(10)))
+        except Exception:
+            from kivy.uix.label import Label
+            label = Label(text="", markup=True, size_hint_y=None, halign="left",
+                          valign="top", padding=(dp(14), dp(10)))
+            label.bind(width=lambda *a: setattr(label, "text_size", (label.width, None)),
+                       texture_size=lambda *a: setattr(label, "height", label.texture_size[1]))
+        scroll = ScrollView(do_scroll_x=False)
+        scroll.add_widget(label)
+        ctx = manager.ctx
+        state = {"tab": None}
+
+        def refresh(_dt):
+            try:
+                h = getattr(ctx, "client_handler", None)
+                sd = getattr(h, "slot_data", None) if h is not None else None
+                if not isinstance(sd, dict) or not sd:
+                    return                      # no slot yet: leave things as they are
+                want = bool(sd.get("missions")) and hasattr(h, "missions_text")
+                if want and state["tab"] is None:
+                    if scroll.parent is not None:
+                        scroll.parent.remove_widget(scroll)
+                    state["tab"] = manager.add_client_tab("Missions", scroll)
+                elif not want and state["tab"] is not None:
+                    if hasattr(manager, "remove_client_tab"):
+                        manager.remove_client_tab(state["tab"])
+                        state["tab"] = None
+                if state["tab"] is not None:
+                    text = h.missions_text(ctx, markup=True)
+                    if label.text != text:
+                        label.text = text
+            except Exception:
+                pass
+
+        Clock.schedule_interval(refresh, 1.0)
+    except Exception:
+        logger.exception("[TS2] could not set up the Missions tab (use /missions instead)")
+
+
+def _cmd_coinlog(self, state: str = "") -> bool:
+    """Log coin and enemy detection timing for the level you are in (for the
+    early-check probe). "/coinlog on" or "/coinlog off"; no argument toggles."""
+    handler = getattr(self.ctx, "client_handler", None)
+    if handler is None:
+        self.output("Connect to BizHawk with Toy Story 2 loaded first.")
+        return False
+    arg = (state or "").strip().lower()
+    on = (arg in ("on", "1", "true", "yes")) if arg else not getattr(handler, "coin_log", False)
+    handler.coin_log = on
+    self.output("Coin log is now " + ("ON -- detection timing is printed for each level visit."
+                                       if on else "OFF."))
+    return True
+
+
 def _cmd_speedup(self, state: str = "") -> bool:
     """Toggle Quick Loads: fast-forward the loading screens into and out of coin
     levels and press X for you. "/speedup on" or "/speedup off" to set it."""
@@ -322,7 +435,8 @@ def _cmd_speedup(self, state: str = "") -> bool:
                 "levels are fast-forwarded and X is pressed for you." if handler.quick_loads
                 else "OFF -- loading screens play at normal speed."))
     return True
-# free: 0x1FEC20 - 0x1FEC3F
+# 0x1FEC20 quick loads, 0x1FEC21 feature flags, 0x1FEC22-23 missions, 0x1FEC24 level live.
+# free: 0x1FEC25 - 0x1FEC3F
 # The item name gets a whole 36-column line to itself, so a recipient's name has
 # to be capped or a long one would eat the item it is attached to. Eight
 # characters is enough to tell WHO it is for, which is all that line needs to do
@@ -407,7 +521,8 @@ FEED_CYCLE_ADDR                 = (0x1FE970, 1, "MainRAM")
 # overwrote the top half of that pointer 60 times a second, which is what froze
 # the game on the Level Select. See the HEALTH BEACON block in ts2.lua.
 # ── WHERE THE SHARED MAP LIVES ──────────────────────────────────────────────
-# The connector's scratch RAM is at 0x1FE8A0-0x1FEC7F. It was at 0x1FF8A0-0x1FFB16
+# The connector's scratch RAM is at 0x1FE8A0-0x1FEC7F (3.0.0 put the Potato Head
+# reward buffer at 0x1FEC40-0x1FEC65). It was at 0x1FF8A0-0x1FFB16
 # until 2.2.0, and ran only to 0x1FEB16 until 2.3.0 grew it upward by 361 bytes
 # for Hamm's Shop item-name buffer (see the ts2.lua note -- that extension is
 # inside the margin the probe measured but has NOT had a probe run of its own); the whole block moved DOWN BY 0x1000 -- one hex digit, so every
@@ -452,7 +567,7 @@ LUA_BEACON_BEAT, LUA_BEACON_ERR = 4, 5
 LUA_BEACON_VER                  = 6             # major, minor, patch
 
 # ── environment checks (2.3.0) ──────────────────────────────────────────────
-EXPECTED_LUA_VERSION            = (2, 3, 3)     # must match TS2_VERSION in ts2.lua
+EXPECTED_LUA_VERSION            = (3, 0, 0)     # must match TS2_VERSION in ts2.lua
 MIN_AP_VERSION                  = (0, 6, 4)     # must match archipelago.json
 
 # Disc check. Every address ts2.lua patches is revision-specific, so on the wrong
@@ -1084,6 +1199,23 @@ TS2_SUPPRESS_TIMER_SETTLE = 10
 # Trouble freeze.
 TS2_SUPPRESS_ENEMIES_EARLY = True
 COIN_DESC_ARM_TICKS        = 6    # ticks in-level before 1-byte detection arms
+# ── EARLY-LEVEL COINS (3.0.0) ──
+# A coin taken in the first seconds of a level could miss its check: detection
+# only starts after the 15-tick settle guard (~7.5 s), so a coin grabbed before
+# then was never "seen alive" and had to sit through COIN_LOAD_SETTLE_TICKS (30 s
+# more) before the at-start fallback sent it -- leave sooner and it never went.
+#   * COIN_OBSERVE_EARLY: watch 4-byte coins for "alive" during the guard too.
+#     Observing decides nothing; the collected decision still waits for the
+#     guard and the arm delay, by which point the load transient is long gone.
+#   * COIN_AT_START_FAST_TICKS: once the level is clearly loaded (at least
+#     COIN_LOADED_FRACTION of its unchecked 4-byte coins have shown their value),
+#     a coin that has read the collected sentinel for this many ticks since the
+#     guard is collected. The 60-tick rule stays as the backstop.
+# Enemies keep the old gate: an unspawned enemy reads 0 exactly like a dead one,
+# so "seen alive" cannot be relaxed for them.
+COIN_OBSERVE_EARLY         = True
+COIN_AT_START_FAST_TICKS   = 6
+COIN_LOADED_FRACTION       = 0.75
 COIN_LOAD_SETTLE_TICKS     = 60   # A 4-byte coin that reads the collected sentinel
                                   # (0x80000000) continuously for this many ticks
                                   # from level entry — never once showing its
@@ -1219,6 +1351,8 @@ class ToyStory2Client(BizHawkClient):
         # Same, for the missing-toy reward, plus the last buffer we published.
         self._toy_hinted: set = set()
         self._toy_name_last = None
+        self._potato_hinted: set = set()
+        self._potato_name_last = None
         # Last values written to the Lua, so an unchanged sold mask or name page
         # is not re-sent 60 times a second. The name page in particular is 260
         # bytes and only changes when the player walks into a different level.
@@ -1301,6 +1435,13 @@ class ToyStory2Client(BizHawkClient):
         except Exception as e:
             logger.error(f"[TS2] failed to build Hamm's Shop map: {e}")
 
+        # Star Command Missions (3.0.0): every possible mission location.
+        try:
+            from .missions import ALL_MISSION_LOCATIONS
+            name_to_id.update(ALL_MISSION_LOCATIONS)
+        except Exception as e:
+            logger.error(f"[TS2] failed to build the mission map: {e}")
+
         self._loc_name_to_id = name_to_id
         return self._loc_name_to_id
 
@@ -1324,6 +1465,10 @@ class ToyStory2Client(BizHawkClient):
                     cmds = ctx.command_processor.commands
                     if "speedup" not in cmds:
                         cmds["speedup"] = _cmd_speedup
+                    if "coinlog" not in cmds:
+                        cmds["coinlog"] = _cmd_coinlog
+                    if "missions" not in cmds:
+                        cmds["missions"] = _cmd_missions
                 except Exception:
                     pass
                 return True
@@ -1400,6 +1545,8 @@ class ToyStory2Client(BizHawkClient):
             self._shop_hinted = set()
             self._toy_hinted = set()
             self._toy_name_last = None
+            self._potato_hinted = set()
+            self._potato_name_last = None
             self._shop_sold_last = None
             self._shop_names_last = None
             self._shop_reported = False
@@ -1611,6 +1758,9 @@ class ToyStory2Client(BizHawkClient):
 
             # Check for completed locations
             await self._check_locations(ctx)
+
+            # Star Command Missions: a mission's star goes out with its check.
+            await self._process_missions(ctx)
 
             # Handle death link (only during active gameplay, so health reading 0
             # during a level load/transition can't be mistaken for a death).
@@ -1897,6 +2047,7 @@ class ToyStory2Client(BizHawkClient):
             (0x1FE9D6, [1 if sd.get("skip_song", 1) else 0],    "MainRAM"),
             # QOL
             (0x1FE9D7, [qol_byte],       "MainRAM"),
+            (FEATURE_ADDR[0], [FEATURE_TAG | (sd.get("easier_battery_placement", 1) & 0x03)], "MainRAM"),
             # Death link
             (0x1FE9D8, [1 if sd.get("death_link", 0) else 0],   "MainRAM"),
             # Sentinel
@@ -2144,12 +2295,25 @@ class ToyStory2Client(BizHawkClient):
             if _active[0] and not _tokens_ok: _flags |= 1
             if _active[1] and not _bosses_ok: _flags |= 2
             if _active[2] and not _levels_ok: _flags |= 4
+            # b3 (3.0.0): Star Command Missions unmet. Not a Goal Conditions
+            # choice -- it rides on top of whichever one the seed picked.
+            if not self._missions_met(ctx)[0]: _flags |= 8
             writes += [
                 (SHARED_GOAL_FLAGS[0],    [_flags & 0xFF],            "MainRAM"),
                 (SHARED_GOAL_BOSS_DEF[0], [min(max(tickets, 0), 255)], "MainRAM"),
                 (SHARED_GOAL_BOSS_REQ[0], [min(max(_boss_req, 0), 255)], "MainRAM"),
                 (SHARED_GOAL_TOK_REQ[0],  [min(max(_tok_gate, 0), 255)], "MainRAM"),
             ]
+
+        # ── STAR COMMAND MISSIONS (3.0.0) ─────────────────────
+        # Both modes. Linear needs it to keep the Final Showdown shut; open mode
+        # gets it for free through the goal flag, but the byte costs nothing.
+        _m_met, _m_why, _m_short = self._missions_status(ctx)
+        _m_on = bool(self.slot_data.get("mission_required"))
+        writes += [
+            (MISSIONS_ADDR[0], [MISSIONS_TAG | (1 if _m_on else 0) | (2 if _m_met else 0)], "MainRAM"),
+            (MISSIONS_NEED_ADDR[0], [min(max(_m_short, 0), 255)], "MainRAM"),
+        ]
 
         # Level unlock bitmask: ONLY write it in OPEN mode, where unlocks come from
         # received Level Unlock items. In LINEAR mode the Lua owns this same
@@ -2541,11 +2705,18 @@ class ToyStory2Client(BizHawkClient):
         for loc_name, bit in boss_bits.items():
             if loc_name in checked_names:
                 server_boss_mask |= (1 << bit)
+        # Only WRITE when the server knows a defeat the byte is missing. The
+        # read and the write are a few frames apart, so an unconditional write
+        # could land on top of a defeat the Lua set in between and wipe it --
+        # which is how a Toy Barn Encounter win could go unsent. (3.0.0: the Lua
+        # also re-asserts its own detections every frame, so either side alone
+        # now heals it.)
         try:
             cur_boss_mask = (await read(ctx.bizhawk_ctx, [SHARED_BOSS_DEFEATS]))[0][0]
+            if (cur_boss_mask | server_boss_mask) != cur_boss_mask:
+                writes.append((SHARED_BOSS_DEFEATS[0], [cur_boss_mask | server_boss_mask], "MainRAM"))
         except Exception:
-            cur_boss_mask = 0
-        writes.append((SHARED_BOSS_DEFEATS[0], [cur_boss_mask | server_boss_mask], "MainRAM"))
+            pass
 
         # ── MISSING PARTS (re-assert every tick) ──────────────
         # Keep Potato Head's collected/exchanged state in sync with the server so
@@ -2655,14 +2826,24 @@ class ToyStory2Client(BizHawkClient):
             self._coin_dead_streak = {}
             self._enemy_cd_max = {}
             self._enemy_cd_seen_alive = set()
+            # The visit starts HERE now, so _process_coins must not treat its
+            # first run as a level change and throw away what was observed
+            # during the guard.
+            self._coin_level_cur = level_id
+            self._coin_visit_tick = 0
+            if getattr(self, "coin_log", False):
+                logger.info(f"[TS2 coinlog] level {level_id}: entered (client tick 0)")
             return
         self._level_stable_ticks += 1
+        self._coin_visit_tick = getattr(self, "_coin_visit_tick", 0) + 1
         # Hide the coins the SERVER already has, without waiting out the guard
         # below. Same argument as the Lua's apply_despawn_seeds: the guard is
         # there to stop DETECTION trusting load-window reads, and this decides
         # nothing from a read -- the set comes from checked_locations.
         await self._suppress_known_coins(ctx, level_id)
         if self._level_stable_ticks < 15:
+            if COIN_OBSERVE_EARLY:
+                await self._observe_coins_early(ctx, level_id)
             return
 
         ear_coll    = reads[1][0]
@@ -2979,6 +3160,11 @@ class ToyStory2Client(BizHawkClient):
         # decides whether it names the item or its class, and whether talking to
         # the character hints it.
         await self._process_toy_reward(ctx, level_id)
+
+        # ── POTATO HEAD REWARD (3.0.0) ────────────────────────
+        # Same deal for Potato Head: every seed names who the reward is for and
+        # its class; Potato Head Reward Hint names it and hints it.
+        await self._process_potato_reward(ctx, level_id)
 
         # ── PIZZA PLANET TOKENS (Hamm's/Missing Toys/Race/Hidden/Boss) ─────
         # The Lua publishes collected token bits per hover_id. Only the current
@@ -3301,6 +3487,51 @@ class ToyStory2Client(BizHawkClient):
         except Exception:
             self._toy_hinted.discard(seen)
 
+    def _potato_hint_on(self) -> bool:
+        return bool(self.slot_data.get("potato_head_reward_hint", 0))
+
+    async def _process_potato_reward(self, ctx, level_id: int) -> None:
+        """Tell the Lua what Potato Head gives for his part, and hint it if asked.
+        A copy of _process_toy_reward pointed at "Give Potato Head His X" and the
+        POTATO_* buffer; see there for the why."""
+        loc_name = POTATO_LOC_BY_LEVEL.get(level_id)
+        if loc_name is None:
+            return
+        loc_id = self._location_map(ctx).get(loc_name)
+        if loc_id is None:
+            return
+        label = self._shop_item_label(ctx, loc_id, exact=self._potato_hint_on()) or ""
+        buf = [ord(c) & 0x7F for c in label[:SHOP_NAME_W]]
+        buf += [0] * (SHOP_NAME_W - len(buf))
+        stamp = (level_id, tuple(buf))
+        writes = []
+        if stamp != getattr(self, "_potato_name_last", None):
+            self._potato_name_last = stamp
+            writes.append((POTATO_NAME_BASE, buf, "MainRAM"))
+        writes.append((POTATO_NAME_LVL_ADDR[0], [level_id], "MainRAM"))
+        try:
+            await write(ctx.bizhawk_ctx, writes)
+        except Exception:
+            return
+
+        if not self._potato_hint_on():
+            return
+        try:
+            seen = (await read(ctx.bizhawk_ctx, [POTATO_HINT_LVL_ADDR]))[0][0]
+        except Exception:
+            return
+        if not seen or seen in self._potato_hinted:
+            return
+        self._potato_hinted.add(seen)
+        hid = self._location_map(ctx).get(POTATO_LOC_BY_LEVEL.get(seen, ""))
+        if hid is None or hid in ctx.checked_locations:
+            return
+        try:
+            await ctx.send_msgs([{"cmd": "LocationScouts",
+                                  "locations": [hid], "create_as_hint": 2}])
+        except Exception:
+            self._potato_hinted.discard(seen)
+
     async def _process_shop(self, ctx: "BizHawkClientContext", level_id: int) -> None:
         """Wrapper: report once per connection, and never fail silently.
 
@@ -3547,6 +3778,45 @@ class ToyStory2Client(BizHawkClient):
         except Exception:
             return
 
+    async def _observe_coins_early(self, ctx, level_id: int) -> None:
+        """During the settle guard, note which coins have shown they are there.
+        Read-only and decides nothing: _process_coins still makes every
+        collected call, after the guard and the arm delay.
+
+        4-byte coins are watched from the first tick. 1-byte drops (enemies,
+        planes) only once the Lua says the level is live: an unspawned enemy
+        reads 0 just like a dead one, and the load can leave non-zero garbage in
+        those bytes, so a sighting before play starts proves nothing. (3.0.0 --
+        this is what lets an enemy killed in the first seconds send.)"""
+        try:
+            if not (self.slot_data.get("coinsanity", 0) or self._coin_wallet_mode()):
+                return
+            _table, _planes, _meta = _coin_desc_tables()
+            live_raw = await read(ctx.bizhawk_ctx, [LEVEL_LIVE_ADDR])
+            live = live_raw[0][0] == level_id
+            coins = [c for c in (_table.get(level_id) or [])
+                     if c["id"] not in self.checked_locations
+                     and c["addr"] not in self._coin_seen_alive
+                     and (c["size"] == 4 or live)]
+            if not coins:
+                return
+            vals = await read(ctx.bizhawk_ctx, [(c["addr"], c["size"], "MainRAM") for c in coins])
+            for c, raw in zip(coins, vals):
+                if c["size"] == 4:
+                    v = raw[0] | (raw[1] << 8) | (raw[2] << 16) | (raw[3] << 24)
+                    if v != 0x80000000:
+                        self._coin_seen_alive.add(c["addr"])
+                elif raw[0] != 0:
+                    self._coin_seen_alive.add(c["addr"])
+                    self._coin_log(level_id, f"idx {c['idx']} ({c['kind']}) seen alive while the level is live")
+        except Exception:
+            return
+
+    def _coin_log(self, level_id, msg) -> None:
+        if getattr(self, "coin_log", False):
+            logger.info(f"[TS2 coinlog] level {level_id} tick {getattr(self, '_coin_visit_tick', 0)} "
+                        f"(~{getattr(self, '_coin_visit_tick', 0) * 0.5:.1f}s): {msg}")
+
     async def _process_coins(self, ctx: "BizHawkClientContext", level_id: int) -> None:
         """Per-coin detection + suppression (despawn) for ALL coinsanity bundle
         sizes. Detection and suppression are identical across modes; only the
@@ -3618,6 +3888,15 @@ class ToyStory2Client(BizHawkClient):
         # ── DETECTION — only read coins NOT yet collected (shrinks as we progress) ──
         new_idx = set()
         unchecked = [c for c in coins if c["id"] not in collected_ids]
+        if self._coin_ticks_in_level == 1:
+            self._coin_log(level_id, f"detection starts: {len(unchecked)} unchecked, "
+                           f"{sum(1 for c in unchecked if c['addr'] in self._coin_seen_alive)} already seen alive")
+        # Is the level visibly loaded? Most of its unchecked 4-byte coins showing
+        # their value means the 0x80000000 load transient is over.
+        _regs = [c for c in unchecked if c["size"] == 4]
+        level_loaded = bool(_regs) and (
+            sum(1 for c in _regs if c["addr"] in self._coin_seen_alive)
+            >= COIN_LOADED_FRACTION * len(_regs))
         if unchecked:
             try:
                 vals = await read(ctx.bizhawk_ctx,
@@ -3647,8 +3926,13 @@ class ToyStory2Client(BizHawkClient):
                         if v == 0x80000000 and not seen:
                             n = self._coin_dead_streak.get(c["addr"], 0) + 1
                             self._coin_dead_streak[c["addr"]] = n
-                            if n >= COIN_LOAD_SETTLE_TICKS:
+                            if n >= COIN_LOAD_SETTLE_TICKS or (
+                                    level_loaded and n >= COIN_AT_START_FAST_TICKS):
                                 collected = True
+                                if armed:
+                                    self._coin_log(level_id, f"coin idx {c['idx']} taken before it was "
+                                                   f"ever seen (sentinel for {n} ticks, level "
+                                                   f"{'loaded' if level_loaded else 'NOT confirmed loaded'})")
                     else:
                         v = raw[0]
                         if v != 0:
@@ -3656,8 +3940,25 @@ class ToyStory2Client(BizHawkClient):
                         collected = (v == 0) and (c["addr"] in self._coin_seen_alive)
                     if armed and collected:
                         new_idx.add(c["idx"])
+                    elif collected:
+                        self._coin_log(level_id, f"coin idx {c['idx']} reads collected but detection "
+                                       f"is not armed yet ({self._coin_ticks_in_level}/{COIN_DESC_ARM_TICKS})")
+
+        # ── PLANE BOXES PAY OUT THEIR PLANES (3.0.0) ──
+        # Breaking a plane box before shooting down its planes used to leave
+        # those plane coins uncollectable until the box respawned. The box now
+        # counts as every plane in its level+area, exactly as if they had been
+        # shot down: their checks go out (or their coins join the collected set)
+        # and the suppression below keeps them grounded.
+        if new_idx:
+            for c in coins:
+                if c["idx"] in new_idx and c["kind"] == "plane_box":
+                    planes = _area_planes.get((level_id, c["area"])) or set()
+                    new_idx |= {p["idx"] for p in coins
+                                if p["id"] in planes and p["idx"] not in collected_idx}
 
         if new_idx:
+            self._coin_log(level_id, "collected idx " + ", ".join(str(i) for i in sorted(new_idx)))
             collected_idx |= new_idx
             collected_ids |= {c["id"] for c in coins if c["idx"] in new_idx}
             if bundle != 1:
@@ -3705,7 +4006,12 @@ class ToyStory2Client(BizHawkClient):
                 # Mark only what actually went. Marking the whole set and then
                 # filtering the send would bury a held-back coin forever: the
                 # local set would say "already done" and it could never re-fire.
-                self.checked_locations |= await self._send_checks(ctx, send)
+                went = await self._send_checks(ctx, send)
+                self.checked_locations |= went
+                if went != send:
+                    self._coin_log(level_id, f"{len(send - went)} coin check(s) HELD BACK (level not unlocked?)")
+                if went:
+                    self._coin_log(level_id, f"sent {len(went)} coin check(s)")
         else:
             maxc  = len(coins)
             total = len(collected_idx)
@@ -4077,6 +4383,127 @@ class ToyStory2Client(BizHawkClient):
             await ctx.send_msgs([{"cmd": "LocationChecks", "locations": list(ids)}])
         return ids
 
+    # ── STAR COMMAND MISSIONS (3.0.0) ─────────────────────────
+
+    def _missions(self) -> list:
+        """This seed's missions as Mission tuples (cached per slot_data)."""
+        raw = self.slot_data.get("missions") or []
+        key = id(raw)
+        if getattr(self, "_missions_key", None) != key:
+            from .missions import Mission
+            self._missions_cache = [m for m in (Mission.from_slot(v) for v in raw) if m]
+            self._missions_key = key
+        return self._missions_cache
+
+    def _mission_done(self, ctx, m) -> bool:
+        lid = self._location_map(ctx).get(m.location)
+        return lid is not None and lid in ctx.checked_locations
+
+    def _missions_met(self, ctx) -> tuple:
+        """(met, what's missing) for the Star Command Missions part of the goal."""
+        met, why, _short = self._missions_status(ctx)
+        return met, why
+
+    def _missions_status(self, ctx) -> tuple:
+        """(met, what's missing, how many stars short in total)."""
+        required = self.slot_data.get("mission_required") or {}
+        if not required:
+            return True, "", 0
+        ms = self._missions()
+        if "combined" in required:
+            need = int(required["combined"])
+            got = sum(1 for m in ms if self._mission_done(ctx, m))
+            if got >= need:
+                return True, "", 0
+            return False, f"{need} Mission Stars (you have {got})", need - got
+        from .missions import CATEGORY_BY_KEY
+        short, total = [], 0
+        for cat, need in required.items():
+            got = sum(1 for m in ms if m.category == cat and self._mission_done(ctx, m))
+            if got < int(need):
+                label = CATEGORY_BY_KEY[cat].label if cat in CATEGORY_BY_KEY else cat
+                short.append(f"{need} {label} Mission Stars (you have {got})")
+                total += int(need) - got
+        return (not short), ", ".join(short), total
+
+    async def _process_missions(self, ctx) -> None:
+        """Send each mission's location once its underlying check is in.
+
+        Re-derived from the server's checked set every tick, so a dropped send,
+        a reconnect, or a check collected by someone else (!collect) all heal
+        on their own. Hamm-under-Shopsanity missions ARE the shop slot and need
+        nothing here."""
+        try:
+            ms = self._missions()
+            if not ms:
+                return
+            lm = self._location_map(ctx)
+            send = set()
+            for m in ms:
+                if m.shop:
+                    continue
+                under, mine = lm.get(m.check), lm.get(m.location)
+                if under is None or mine is None:
+                    continue
+                if under in ctx.checked_locations and mine not in ctx.checked_locations:
+                    send.add(mine)
+            if send:
+                # No "mission complete" line: the Mission Star location already
+                # shows up in the item feed when it goes out.
+                await self._send_checks(ctx, send)
+        except Exception:
+            if not getattr(self, "_missions_error_logged", False):
+                self._missions_error_logged = True
+                import traceback
+                logger.error("[TS2] Star Command Missions failed:\n" + traceback.format_exc())
+
+    def missions_text(self, ctx, markup: bool = True) -> str:
+        """The Missions tab / /missions listing, grouped by level."""
+        ms = self._missions()
+        if not ms:
+            return "This seed has no Star Command Missions."
+        from .missions import CATEGORY_BY_KEY, COIN_LEVELS
+        required = self.slot_data.get("mission_required") or {}
+
+        def b(t): return f"[b]{t}[/b]" if markup else t
+        def col(t, c): return f"[color={c}]{t}[/color]" if markup else t
+        done_col, todo_col = "55dd55", "dddddd"
+
+        lines = []
+        total_done = sum(1 for m in ms if self._mission_done(ctx, m))
+        met, why = self._missions_met(ctx)
+        head = f"Star Command Missions -- {total_done} of {len(ms)} done"
+        lines.append(b(head))
+        if "combined" in required:
+            lines.append(f"Goal needs {required['combined']} Mission Stars, of any kind.")
+        else:
+            for cat, need in required.items():
+                c = CATEGORY_BY_KEY.get(cat)
+                got = sum(1 for m in ms if m.category == cat and self._mission_done(ctx, m))
+                pool = sum(1 for m in ms if m.category == cat)
+                label = c.label if c else cat
+                txt = f"  {label}: {got}/{need} needed ({pool} in your pool)"
+                lines.append(col(txt, done_col) if got >= int(need) else txt)
+        lines.append(col("Mission Stars complete!", done_col) if met else f"Still needed: {why}")
+        lines.append("")
+        for lv in COIN_LEVELS:
+            here = [m for m in ms if m.level == lv]
+            if not here:
+                continue
+            lines.append(b(lv))
+            for m in here:
+                c = CATEGORY_BY_KEY.get(m.category)
+                what = m.check.split(" - ", 1)[1] if " - " in m.check else m.check
+                if m.shop:
+                    what = f"Hamm's Shop: {what.split(' - ', 1)[-1]}"
+                # "[" starts a Kivy markup tag, so the tab spells the box out.
+                if self._mission_done(ctx, m):
+                    lines.append(col(("  &bl;x&br; " if markup else "  [x] ") + what + "  -- done", done_col))
+                else:
+                    lines.append(col(("  &bl; &br; " if markup else "  [ ] ") + what, todo_col))
+            lines.append("")
+        return "\n".join(lines).rstrip()
+
     def _goal_conditions_met(self, ctx) -> tuple:
         """Has this slot actually earned the goal? Returns (met, why_not).
 
@@ -4100,11 +4527,16 @@ class ToyStory2Client(BizHawkClient):
             elif name == "Final Showdown Ticket":
                 tickets += 1
 
+        stars_ok, stars_why = self._missions_met(ctx)
+
         if self.slot_data.get("game_mode", 0) == 1:          # linear
             gate = self.slot_data.get("linear_final_showdown_token_gate", 0)
-            if token_count >= gate:
-                return True, ""
-            return False, f"{gate} Pizza Planet Tokens (you have {token_count})"
+            missing = []
+            if token_count < gate:
+                missing.append(f"{gate} Pizza Planet Tokens (you have {token_count})")
+            if not stars_ok:
+                missing.append(stars_why)
+            return (not missing), ", ".join(missing)
 
         goal     = self.slot_data.get("goal_conditions", 0)
         tok_gate = self.slot_data.get("final_showdown_token_gate", 50)
@@ -4124,6 +4556,8 @@ class ToyStory2Client(BizHawkClient):
             missing.append(f"{boss_req} bosses defeated (you have {tickets})")
         if need[2] and not levels_ok:
             missing.append("the Final Showdown Unlock item")
+        if not stars_ok:
+            missing.append(stars_why)
         return (not missing), ", ".join(missing)
 
     async def _check_goal(self, ctx: "BizHawkClientContext") -> None:
@@ -4146,9 +4580,17 @@ class ToyStory2Client(BizHawkClient):
             # Log only. A player who got here has already been told they were
             # thrown out of a level they had not unlocked; explaining the goal
             # arithmetic on top of that just tells them exactly what to farm.
+            # Missions are the exception: the Final Showdown stays shut without
+            # the stars, so getting here without them means the lock was beaten
+            # (a savestate, a reload mid-level) -- say what is still missing.
             if not getattr(self, "_goal_refused", False):
                 self._goal_refused = True
-                logger.debug("[TS2] Goal not counted: missing " + missing)
+                if not self._missions_met(ctx)[0]:
+                    logger.info("[TS2] The Prospector is beaten, but the goal also needs your "
+                                "Star Command Missions: " + self._missions_met(ctx)[1] +
+                                ". Finish them (see the Missions tab) and come back.")
+                else:
+                    logger.debug("[TS2] Goal not counted: missing " + missing)
             return
         await ctx.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}])
 

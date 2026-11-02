@@ -21,6 +21,10 @@ from .locations import (
 )
 from .logic_data import COIN_DATA
 from .rules import set_rules, can_access_level, gadgets_not_needed
+from .missions import (
+    CATEGORIES, CATEGORY_BY_KEY, ALL_MISSION_LOCATIONS, MISSION_STAR, Mission,
+    category_levels, underlying_name, mission_location_name, mission_location_id,
+)
 
 # ── LAUNCHER COMPONENT (custom client) ────────────────────────
 # Register a "Toy Story 2 Client" button in the Archipelago Launcher with the TS2
@@ -45,14 +49,38 @@ try:
     # click time (in the launcher process, where they ARE importable) and don't
     # cause a circular import at world-load time.
 
+    def _ts2_add_missions_tab(manager):
+        """Add the Star Command Missions tab (3.0.0). The tab code lives with
+        the client; looked up through sys.modules because this runs at click
+        time, where importing a sibling submodule by name is unreliable (see the
+        NOTE below) -- but ts2_client is always already loaded by then."""
+        # Both window classes call this (the Universal Tracker one is built on
+        # top of the plain one), so only the first call adds the tab.
+        if getattr(manager, "_ts2_missions_tab", False):
+            return
+        manager._ts2_missions_tab = True
+        try:
+            import sys as _sys
+            mod = _sys.modules.get(__name__ + ".ts2_client")
+            if mod is not None and hasattr(mod, "ts2_add_missions_tab"):
+                mod.ts2_add_missions_tab(manager)
+        except Exception:
+            import logging as _l
+            _l.getLogger("Client").exception("[TS2] Missions tab failed")
+
     def _ts2_make_gui_factory(orig_make_gui):
         """Wrap a context's make_gui() so the returned GameManager sets our window
-        title."""
+        title and has the Missions tab."""
         def make_gui(self):
             ui = orig_make_gui(self)  # the stock GameManager class for this context
 
             class TS2Manager(ui):
                 base_title = "Archipelago Toy Story 2 Client"
+
+                def build(self):
+                    container = super().build()
+                    _ts2_add_missions_tab(self)
+                    return container
 
             return TS2Manager
         return make_gui
@@ -167,6 +195,11 @@ try:
 
                 class ToyStory2TrackerManager(manager_cls):
                     base_title = "Archipelago Toy Story 2 Client"
+
+                    def build(self):
+                        container = super().build()
+                        _ts2_add_missions_tab(self)
+                        return container
 
                 return ToyStory2TrackerManager
 
@@ -530,6 +563,11 @@ class ToyStory2World(World):
         for _sn in range(1, SHOP_MAX_STOCK + 1):
             location_name_to_id[shop_location_name(_level, _sn)] = shop_location_id(_li, _sn)
 
+    # ── STAR COMMAND MISSION IDS (3.0.0) ──────────────────────
+    # Every possible mission location, whatever the options -- same reasoning
+    # as the shop slots above.
+    location_name_to_id.update(ALL_MISSION_LOCATIONS)
+
     required_client_version: Tuple[int, int, int] = (0, 5, 0)
 
     item_name_groups = {
@@ -550,6 +588,8 @@ class ToyStory2World(World):
         self.coin_bundle_locations: List[str] = []  # populated in create_regions
         self.shop_locations: List[str] = []         # populated in create_regions
         self._shop_price_map: Dict[str, List[int]] = {}  # rolled in generate_early
+        self._missions: List[Mission] = []               # rolled in generate_early
+        self._mission_required: Dict[str, int] = {}      # category (or "combined") -> stars
 
     # ── STANDARD ITEM CREATION (required by AP core + Universal Tracker) ──
     def create_item(self, name: str) -> ToyStory2Item:
@@ -746,6 +786,63 @@ class ToyStory2World(World):
         recv = self._received_bundle_size() or 5
         return math.ceil(max(prices) / recv)
 
+    # ── STAR COMMAND MISSIONS ─────────────────────────────────
+
+    def _mission_candidates(self) -> Dict[str, List[Mission]]:
+        """Every mission each switched-on category could draw from."""
+        o = self.options
+        out: Dict[str, List[Mission]] = {}
+        for cat in CATEGORIES:
+            if not getattr(o, f"{cat.key}_missions").value:
+                continue
+            if cat.key == "hamm" and self._hamm_mode() == 0:
+                logging.warning(f"[Toy Story 2] Player {self.player}: Hamm missions are on but "
+                                f"Hamm Checks is off, so there is nothing to draw; ignored.")
+                continue
+            lst: List[Mission] = []
+            for lv in category_levels(cat):
+                if cat.key == "hamm" and self._is_hamm_shop():
+                    prices = self._shop_prices(lv)
+                    if not prices:
+                        continue
+                    # The dearest slot; on a tie, the later one.
+                    slot = max(range(len(prices)), key=lambda i: (prices[i], i)) + 1
+                    name = shop_location_name(lv, slot)
+                    lst.append(Mission(cat.key, lv, name, name, True))
+                else:
+                    lst.append(Mission(cat.key, lv, underlying_name(cat, lv),
+                                       mission_location_name(cat, lv), False))
+            if lst:
+                out[cat.key] = lst
+        return out
+
+    def _roll_missions(self):
+        """Draw this seed's missions and how many stars the goal needs.
+
+        Returns (missions, required). `required` is {category: stars} normally,
+        or {"combined": stars} with Combine Mission Pools on. Empty when no
+        category is switched on -- and then no randomness is used at all, so a
+        seed without missions rolls exactly as it did before 3.0.0."""
+        o = self.options
+        cands = self._mission_candidates()
+        if not cands:
+            return [], {}
+        chosen: List[Mission] = []
+        required: Dict[str, int] = {}
+        if o.combine_mission_pools.value:
+            pool = [m for lst in cands.values() for m in lst]
+            n = min(o.combined_mission_pool.value, len(pool))
+            chosen = self.random.sample(pool, n)
+            required["combined"] = min(o.combined_missions_required.value, n)
+        else:
+            for key, lst in cands.items():
+                n = min(getattr(o, f"{key}_mission_pool").value, len(lst))
+                chosen += self.random.sample(lst, n)
+                required[key] = min(getattr(o, f"{key}_missions_required").value, n)
+        level_order = {lv: i for i, lv in enumerate(COIN_LEVELS)}
+        chosen.sort(key=lambda m: (level_order.get(m.level, 99), CATEGORY_BY_KEY[m.category].index))
+        return chosen, required
+
     def _is_open_mode(self) -> bool:
         return self.options.game_mode.value == 0
 
@@ -809,7 +906,7 @@ class ToyStory2World(World):
             # upcoming coinsanity ones — is picked up automatically.
             # starting_levels is a derived list, not an option, applied below.
             for _opt, _val in _ut_sd.items():
-                if _opt in ("starting_levels", "hamm_shop_prices"):
+                if _opt in ("starting_levels", "hamm_shop_prices", "missions", "mission_required"):
                     continue
                 _attr = getattr(options, _opt, None)
                 if _attr is not None and hasattr(_attr, "value"):
@@ -833,6 +930,16 @@ class ToyStory2World(World):
                 }
             if not self._shop_price_map:
                 self._shop_price_map = self._roll_shop_prices()
+
+        # ── STAR COMMAND MISSIONS ─────────────────────────────
+        # After the shop, because Hamm's mission under Shopsanity is his dearest
+        # slot. Universal Tracker takes the real seed's draw from slot_data.
+        restored = _ut_sd.get("missions") if isinstance(_ut_sd, dict) else None
+        if isinstance(restored, list) and isinstance(_ut_sd.get("mission_required"), dict):
+            self._missions = [m for m in (Mission.from_slot(v) for v in restored) if m]
+            self._mission_required = {str(k): int(v) for k, v in _ut_sd["mission_required"].items()}
+        else:
+            self._missions, self._mission_required = self._roll_missions()
 
         # In open mode, validate starting levels vs pool size
         if self._is_open_mode():
@@ -938,6 +1045,22 @@ class ToyStory2World(World):
                     )
                     region.locations.append(loc)
                     self.shop_locations.append(loc_name)
+
+        # ── STAR COMMAND MISSIONS ─────────────────────────────
+        # One location per mission in the mission's level, holding a locked
+        # Mission Star; its rule is the underlying check's (rules.set_rules).
+        # Hamm under Shopsanity has no such location: his dearest slot holds the
+        # star itself.
+        for m in self._missions:
+            if m.shop:
+                self.multiworld.get_location(m.location, self.player).place_locked_item(
+                    self._make_item(MISSION_STAR))
+                continue
+            region = self.multiworld.get_region(m.level, self.player)
+            loc = ToyStory2Location(self.player, m.location,
+                                    self.location_name_to_id[m.location], region)
+            loc.place_locked_item(self._make_item(MISSION_STAR))
+            region.locations.append(loc)
 
         # Place goal event
         prospector = self.multiworld.get_region("Prospector Showdown", self.player)
@@ -1265,6 +1388,10 @@ class ToyStory2World(World):
         # of the few early locations and stranded — which otherwise causes a
         # FillError under aggressive token pools + movesanity. This mirrors
         # the coin-bundle progression-vs-useful split above.
+        # What actually went in the pool (after the gate raise and the cap), so
+        # slot_data reports the real number rather than the yaml request -- with
+        # the 3.0.0 minimum of 1 a request below the gates is now a normal thing.
+        self._token_count = token_count
         prog_tokens = min(required_tokens, token_count)
         for i in range(token_count):
             cls = (ItemClassification.progression if i < prog_tokens
@@ -1328,6 +1455,22 @@ class ToyStory2World(World):
             entrance.access_rule = lambda state, lv=level_name: \
                 can_access_level(state, self.player, lv, self)
 
+        # The Final Showdown entrance asks whether OTHER regions' locations are
+        # reachable (open mode: boss rewards for a bosses goal; both modes:
+        # missions, for per-category Star Command Missions). Tell AP, so it
+        # re-checks the entrance when those regions open rather than on the next
+        # item.
+        fs = self.multiworld.get_entrance("To Prospector Showdown", self.player)
+        watch = set()
+        if self._is_open_mode():
+            watch |= {"Bombs Away!", "Slime Time", "Toy Barn Encounter", "The Evil Emperor Zurg"}
+        if self._mission_required and "combined" not in self._mission_required:
+            watch |= {m.level for m in self._missions}
+        if watch:
+            for lv in sorted(watch):
+                self.multiworld.register_indirect_condition(
+                    self.multiworld.get_region(lv, self.player), fs)
+
     # ── FILLER ────────────────────────────────────────────────
 
     def get_filler_item_name(self) -> str:
@@ -1366,7 +1509,8 @@ class ToyStory2World(World):
             "game_mode":                        options.game_mode.value,
             "skips":                            options.skips.value,
             # Pizza Planet Tokens
-            "pizza_planet_token_pool":          options.pizza_planet_token_pool.value,
+            "pizza_planet_token_pool":          getattr(self, "_token_count",
+                                                        options.pizza_planet_token_pool.value),
             # Open Mode
             "starting_levels":                  getattr(self, "_starting_levels", []),
             "omit_airport_infiltration":        options.omit_airport_infiltration.value,
@@ -1413,6 +1557,7 @@ class ToyStory2World(World):
             "coin_wallet":                      1 if self._needs_coin_wallet() else 0,
             "missing_toy_bundle_size":          options.missing_toy_bundle_size.value,
             "missing_toy_reward_hint":          options.missing_toy_reward_hint.value,
+            "potato_head_reward_hint":          options.potato_head_reward_hint.value,
             "lifesanity":                       options.lifesanity.value,
             "batterysanity":                    options.batterysanity.value,
             "green_laser_sanity":               options.green_laser_sanity.value,
@@ -1426,11 +1571,26 @@ class ToyStory2World(World):
             "disable_falling_animation":        options.disable_falling_animation.value,
             "start_every_level_with_full_health": options.start_every_level_with_full_health.value,
             "never_game_over":                  options.never_game_over.value,
+            "easier_battery_placement":         options.easier_battery_placement.value,
             # Music
             "music_randomizer_mode":            options.music_randomizer_mode.value,
             "oops_all_bangers_song":            options.oops_all_bangers_song.value,
             "skip_song":                        options.skip_song.value,
             "music_normal_map":                 self._build_music_normal_map(options),
+            # Star Command Missions: the draw itself, and the stars the goal
+            # needs ({category: n}, or {"combined": n}). [] / {} when off.
+            # Each entry: [category, level, underlying check, star location,
+            # 1 if it is a shop slot, star location's ID] -- the ID is for
+            # PopTracker, which cannot look location names up.
+            "missions":                         [m.to_slot() + [self.location_name_to_id[m.location]]
+                                                 for m in self._missions],
+            "mission_required":                 dict(self._mission_required),
+            **{f"{c.key}_{suffix}": getattr(options, f"{c.key}_{suffix}").value
+               for c in CATEGORIES
+               for suffix in ("missions", "mission_pool", "missions_required")},
+            "combine_mission_pools":            options.combine_mission_pools.value,
+            "combined_mission_pool":            options.combined_mission_pool.value,
+            "combined_missions_required":       options.combined_missions_required.value,
             # Death Link
             "death_link":                       options.death_link.value,
             # Traps

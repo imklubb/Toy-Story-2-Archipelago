@@ -916,6 +916,91 @@
             "y": 409
           }
         ]
+      },
+      {
+        "name": "Star Command Mission - Race Token",
+        "sections": [
+          {
+            "name": "Tarmac Trouble - Star Command Mission - Race Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "tarmac_trouble",
+            "x": 811,
+            "y": 603,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hamm's 50 Coins Token",
+        "sections": [
+          {
+            "name": "Tarmac Trouble - Star Command Mission - Hamm's 50 Coins Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "tarmac_trouble",
+            "x": 989,
+            "y": 968,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Boss Token",
+        "sections": [
+          {
+            "name": "Tarmac Trouble - Star Command Mission - Boss Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "tarmac_trouble",
+            "x": 485,
+            "y": 786,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hidden Token",
+        "sections": [
+          {
+            "name": "Tarmac Trouble - Star Command Mission - Hidden Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "tarmac_trouble",
+            "x": 673,
+            "y": 224,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Missing Toys Token",
+        "sections": [
+          {
+            "name": "Tarmac Trouble - Star Command Mission - Missing Toys Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "tarmac_trouble",
+            "x": 1182,
+            "y": 442,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
       }
     ]
   }

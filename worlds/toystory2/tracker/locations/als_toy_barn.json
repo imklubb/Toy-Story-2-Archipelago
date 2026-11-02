@@ -820,6 +820,108 @@
             "y": 422
           }
         ]
+      },
+      {
+        "name": "Star Command Mission - Race Token",
+        "sections": [
+          {
+            "name": "Al's Toy Barn - Star Command Mission - Race Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_toy_barn",
+            "x": 874,
+            "y": 280,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hamm's 50 Coins Token",
+        "sections": [
+          {
+            "name": "Al's Toy Barn - Star Command Mission - Hamm's 50 Coins Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_toy_barn",
+            "x": 1042,
+            "y": 345,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Boss Token",
+        "sections": [
+          {
+            "name": "Al's Toy Barn - Star Command Mission - Boss Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_toy_barn",
+            "x": 320,
+            "y": 317,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hidden Token",
+        "sections": [
+          {
+            "name": "Al's Toy Barn - Star Command Mission - Hidden Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_toy_barn",
+            "x": 1119,
+            "y": 266,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Missing Toys Token",
+        "sections": [
+          {
+            "name": "Al's Toy Barn - Star Command Mission - Missing Toys Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_toy_barn",
+            "x": 673,
+            "y": 713,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Give Potato Head His Arm",
+        "sections": [
+          {
+            "name": "Al's Toy Barn - Star Command Mission - Give Potato Head His Arm"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_toy_barn",
+            "x": 563,
+            "y": 936,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
       }
     ]
   }

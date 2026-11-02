@@ -137,6 +137,11 @@ ITEM_TABLE: Dict[str, TS2ItemData] = {
     "5 Critters":         TS2ItemData(BASE_ID + 81, prog),
     "5 Passenger Tikes":  TS2ItemData(BASE_ID + 82, prog),
     "5 Luggage":          TS2ItemData(BASE_ID + 83, prog),
+
+    # -- STAR COMMAND MISSIONS (3.0.0) --
+    # Never in the random pool: one is locked onto each mission's own location
+    # (and, for Hamm under Shopsanity, onto his dearest shop slot).
+    "Mission Star":       TS2ItemData(BASE_ID + 86, prog),
 }
 
 # -- DYNAMIC CLASSIFICATION HELPERS --

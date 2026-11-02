@@ -967,6 +967,91 @@
             "y": 413
           }
         ]
+      },
+      {
+        "name": "Star Command Mission - Race Token",
+        "sections": [
+          {
+            "name": "Alleys and Gullies - Star Command Mission - Race Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "alleys_and_gullies",
+            "x": 1037,
+            "y": 205,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hamm's 50 Coins Token",
+        "sections": [
+          {
+            "name": "Alleys and Gullies - Star Command Mission - Hamm's 50 Coins Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "alleys_and_gullies",
+            "x": 558,
+            "y": 967,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Boss Token",
+        "sections": [
+          {
+            "name": "Alleys and Gullies - Star Command Mission - Boss Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "alleys_and_gullies",
+            "x": 693,
+            "y": 209,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hidden Token",
+        "sections": [
+          {
+            "name": "Alleys and Gullies - Star Command Mission - Hidden Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "alleys_and_gullies",
+            "x": 372,
+            "y": 1042,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Missing Toys Token",
+        "sections": [
+          {
+            "name": "Alleys and Gullies - Star Command Mission - Missing Toys Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "alleys_and_gullies",
+            "x": 709,
+            "y": 589,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
       }
     ]
   }

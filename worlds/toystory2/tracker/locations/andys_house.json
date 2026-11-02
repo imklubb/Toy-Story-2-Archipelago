@@ -1057,6 +1057,108 @@
             "y": 934
           }
         ]
+      },
+      {
+        "name": "Star Command Mission - Race Token",
+        "sections": [
+          {
+            "name": "Andy's House - Star Command Mission - Race Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "andys_house",
+            "x": 354,
+            "y": 724,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hamm's 50 Coins Token",
+        "sections": [
+          {
+            "name": "Andy's House - Star Command Mission - Hamm's 50 Coins Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "andys_house",
+            "x": 432,
+            "y": 375,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Boss Token",
+        "sections": [
+          {
+            "name": "Andy's House - Star Command Mission - Boss Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "andys_house",
+            "x": 1284,
+            "y": 348,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hidden Token",
+        "sections": [
+          {
+            "name": "Andy's House - Star Command Mission - Hidden Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "andys_house",
+            "x": 642,
+            "y": 982,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Missing Toys Token",
+        "sections": [
+          {
+            "name": "Andy's House - Star Command Mission - Missing Toys Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "andys_house",
+            "x": 800,
+            "y": 310,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Give Potato Head His Ear",
+        "sections": [
+          {
+            "name": "Andy's House - Star Command Mission - Give Potato Head His Ear"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "andys_house",
+            "x": 249,
+            "y": 828,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
       }
     ]
   }

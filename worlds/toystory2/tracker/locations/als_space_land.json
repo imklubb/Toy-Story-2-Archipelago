@@ -847,6 +847,91 @@
             "y": 408
           }
         ]
+      },
+      {
+        "name": "Star Command Mission - Race Token",
+        "sections": [
+          {
+            "name": "Al's Space Land - Star Command Mission - Race Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_space_land",
+            "x": 731,
+            "y": 148,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hamm's 50 Coins Token",
+        "sections": [
+          {
+            "name": "Al's Space Land - Star Command Mission - Hamm's 50 Coins Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_space_land",
+            "x": 141,
+            "y": 603,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Boss Token",
+        "sections": [
+          {
+            "name": "Al's Space Land - Star Command Mission - Boss Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_space_land",
+            "x": 1071,
+            "y": 930,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hidden Token",
+        "sections": [
+          {
+            "name": "Al's Space Land - Star Command Mission - Hidden Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_space_land",
+            "x": 202,
+            "y": 873,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Missing Toys Token",
+        "sections": [
+          {
+            "name": "Al's Space Land - Star Command Mission - Missing Toys Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "als_space_land",
+            "x": 1002,
+            "y": 600,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
       }
     ]
   }

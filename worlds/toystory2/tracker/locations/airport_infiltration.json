@@ -754,6 +754,108 @@
             "y": 885
           }
         ]
+      },
+      {
+        "name": "Star Command Mission - Race Token",
+        "sections": [
+          {
+            "name": "Airport Infiltration - Star Command Mission - Race Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "airport_infiltration",
+            "x": 943,
+            "y": 543,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hamm's 50 Coins Token",
+        "sections": [
+          {
+            "name": "Airport Infiltration - Star Command Mission - Hamm's 50 Coins Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "airport_infiltration",
+            "x": 500,
+            "y": 935,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Boss Token",
+        "sections": [
+          {
+            "name": "Airport Infiltration - Star Command Mission - Boss Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "airport_infiltration",
+            "x": 255,
+            "y": 395,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Hidden Token",
+        "sections": [
+          {
+            "name": "Airport Infiltration - Star Command Mission - Hidden Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "airport_infiltration",
+            "x": 1264,
+            "y": 472,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Missing Toys Token",
+        "sections": [
+          {
+            "name": "Airport Infiltration - Star Command Mission - Missing Toys Token"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "airport_infiltration",
+            "x": 1505,
+            "y": 279,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
+      },
+      {
+        "name": "Star Command Mission - Give Potato Head His Mouth",
+        "sections": [
+          {
+            "name": "Airport Infiltration - Star Command Mission - Give Potato Head His Mouth"
+          }
+        ],
+        "map_locations": [
+          {
+            "map": "airport_infiltration",
+            "x": 96,
+            "y": 570,
+            "size": 12,
+            "shape": "trapezoid"
+          }
+        ]
       }
     ]
   }
