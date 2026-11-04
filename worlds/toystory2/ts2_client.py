@@ -299,6 +299,14 @@ MISSIONS_TAG                    = 0xD0
 # sightings during the client's settle guard are only trusted while this
 # matches the level, so load-window garbage can never count as a live enemy.
 LEVEL_LIVE_ADDR                 = (0x1FEC24, 1, "MainRAM")
+# Challenge options (3.1.0), client -> lua, written every tick. Tag 0xA0 in the
+# top three bits (so boot garbage reads as "all off") | bit0 Progressive Battery
+# Capacity | bit1 Extra Battery Capacity | bit2 Rechargeable | bit3 Lives Carry
+# More Weight | bit4 ...spares death links. The next byte is how many
+# Progressive Battery Capacity items have been received.
+CHALLENGE_ADDR                  = (0x1FEC25, 1, "MainRAM")
+CHALLENGE_TAG                   = 0xA0
+BATTERY_CAP_COUNT_ADDR          = (0x1FEC26, 1, "MainRAM")
 # The seed's Quick Loads option is the starting state. A /speedup during a seed
 # is remembered FOR THAT SEED (keyed by seed name + slot), so reconnecting doesn't
 # undo the player's choice -- and it can never leak into a different seed.
@@ -567,7 +575,7 @@ LUA_BEACON_BEAT, LUA_BEACON_ERR = 4, 5
 LUA_BEACON_VER                  = 6             # major, minor, patch
 
 # ── environment checks (2.3.0) ──────────────────────────────────────────────
-EXPECTED_LUA_VERSION            = (3, 0, 0)     # must match TS2_VERSION in ts2.lua
+EXPECTED_LUA_VERSION            = (3, 1, 0)     # must match TS2_VERSION in ts2.lua
 MIN_AP_VERSION                  = (0, 6, 4)     # must match archipelago.json
 
 # Disc check. Every address ts2.lua patches is revision-specific, so on the wrong
@@ -1345,6 +1353,7 @@ class ToyStory2Client(BizHawkClient):
         self._coins_collected: dict = {}     # li -> set(coin idx)
         self._coins_loaded: bool = True      # gate (set False on connect if bundled)
         self._coins_dirty: bool = False      # a datastorage Set is pending
+        self._coins_pending: set = set()     # (li, idx) not yet stored on the server
         self._coins_key: Optional[str] = None
         # Levels whose shop stock has already been hinted this connection.
         self._shop_hinted: set = set()
@@ -1579,6 +1588,7 @@ class ToyStory2Client(BizHawkClient):
             self._coins_collected: dict = {}   # li -> set(coin idx)
             self._coins_loaded = False         # True once the Get reply merged in
             self._coins_dirty = False          # a datastorage Set is pending
+            self._coins_pending = set()        # (li, idx) not yet stored on the server
             self._coins_key = None
             self._coins_key_legacy = None
             _cs  = self.slot_data.get("coinsanity", 0)
@@ -1686,22 +1696,59 @@ class ToyStory2Client(BizHawkClient):
             for key in keys:
                 if not (isinstance(got, dict) and key in got):
                     continue
-                val = got.get(key)
-                if isinstance(val, dict):
-                    for li_s, idxs in val.items():
-                        try:
-                            li = int(li_s)
-                        except (ValueError, TypeError):
-                            continue
-                        if isinstance(idxs, list):
-                            self._coins_collected.setdefault(li, set()).update(
-                                int(i) for i in idxs
-                                if isinstance(i, int) or (isinstance(i, str) and i.isdigit())
-                            )
+                self._merge_coin_store(got.get(key))
                 answered = True
             if answered:
                 self._coins_loaded = True
                 logger.info("[TS2] Coin persistence loaded from server.")
+
+        elif cmd == "SetReply":
+            # Co-op (3.1.0): two players on ONE slot share this key. We
+            # SetNotify it on connect, so every coin the other player picks up
+            # arrives here as soon as their client stores it. Union it in: the
+            # despawn and the wallet counter read _coins_collected every tick,
+            # so the coin vanishes from our game and our counter goes up too.
+            # Our own writes echo back here as well, which is harmless.
+            if args.get("key") and args.get("key") == getattr(self, "_coins_key", None):
+                added = self._merge_coin_store(args.get("value"))
+                if added:
+                    logger.debug(f"[TS2] {added} coin(s) collected on another client merged in.")
+
+    def _merge_coin_store(self, val) -> int:
+        """Union a stored coin set into _coins_collected; returns how many new.
+
+        Two formats share the key, and a value can hold both:
+          * up to 3.0.0: {"<li>": [idx, ...]}, written with "replace"
+          * 3.1.0 on:    {"<li>:<idx>": 1}, written with "update"
+        The second exists for co-op. "replace" let two clients on one slot
+        overwrite each other's coins; "update" merges keys, and with one key
+        per coin a merge is a union, so nobody's pickup can be lost. A seed
+        that started on 3.0.0 keeps its old lists (they are never rewritten)
+        and adds new coins beside them."""
+        if not isinstance(val, dict):
+            return 0
+        added = 0
+        def _add(li, i):
+            nonlocal added
+            st = self._coins_collected.setdefault(li, set())
+            if i not in st:
+                st.add(i)
+                added += 1
+        for k, v in val.items():
+            ks = str(k)
+            try:
+                if ":" in ks:
+                    a, b = ks.split(":", 1)
+                    if v:
+                        _add(int(a), int(b))
+                elif isinstance(v, list):
+                    li = int(ks)
+                    for i in v:
+                        if isinstance(i, int) or (isinstance(i, str) and i.isdigit()):
+                            _add(li, int(i))
+            except (ValueError, TypeError):
+                continue
+        return added
 
     # ── GAME WATCHER ──────────────────────────────────────────
 
@@ -1739,10 +1786,18 @@ class ToyStory2Client(BizHawkClient):
                         _keys = [self._coins_key]
                         if getattr(self, "_coins_key_legacy", None):
                             _keys.append(self._coins_key_legacy)
-                        await ctx.send_msgs([{"cmd": "Get", "keys": _keys}])
+                        await ctx.send_msgs([{"cmd": "Get", "keys": _keys},
+                                             {"cmd": "SetNotify", "keys": [self._coins_key]}])
                     except Exception:
                         pass
                 self.restored_from_server = True
+
+            # Co-op (3.1.0): fold the server's checked set in every tick, not
+            # just on connect. With two clients on one slot, a coin or enemy the
+            # other player takes reaches us only through the server, and the
+            # coin despawn reads self.checked_locations -- so without this it
+            # stayed in our game until we reconnected.
+            self.checked_locations |= set(ctx.checked_locations)
 
             # Process received items
             await self._process_items(ctx)
@@ -2313,6 +2368,23 @@ class ToyStory2Client(BizHawkClient):
         writes += [
             (MISSIONS_ADDR[0], [MISSIONS_TAG | (1 if _m_on else 0) | (2 if _m_met else 0)], "MainRAM"),
             (MISSIONS_NEED_ADDR[0], [min(max(_m_short, 0), 255)], "MainRAM"),
+        ]
+
+        # ── CHALLENGE (3.1.0) ─────────────────────────────────
+        # Flags plus the Progressive Battery Capacity count; the Lua does the
+        # rest (health cap, invincibility, booting to the Level Select).
+        sd = self.slot_data
+        _ch = CHALLENGE_TAG
+        for _bit, _key in enumerate(("progressive_battery_capacity", "extra_battery_capacity",
+                                     "rechargeable_battery_capacity", "lives_carry_more_weight",
+                                     "lives_carry_more_weight_spares_death_links")):
+            if sd.get(_key, 0):
+                _ch |= 1 << _bit
+        _pbc = sum(1 for it in ctx.items_received
+                   if ctx.item_names.lookup_in_game(it.item) == "Progressive Battery Capacity")
+        writes += [
+            (CHALLENGE_ADDR[0], [_ch], "MainRAM"),
+            (BATTERY_CAP_COUNT_ADDR[0], [min(_pbc, 255)], "MainRAM"),
         ]
 
         # Level unlock bitmask: ONLY write it in OPEN mode, where unlocks come from
@@ -3963,6 +4035,7 @@ class ToyStory2Client(BizHawkClient):
             collected_ids |= {c["id"] for c in coins if c["idx"] in new_idx}
             if bundle != 1:
                 self._coins_collected.setdefault(li, set()).update(new_idx)
+                self._coins_pending.update((li, i) for i in new_idx)
                 self._coins_dirty = True
 
         # ── SUPPRESSION (despawn) — re-assert collected value EVERY tick ──
@@ -4040,19 +4113,25 @@ class ToyStory2Client(BizHawkClient):
                 await self._send_checks(ctx, send)
 
         # ── PERSIST the per-coin set (bundled modes only, after load) ──
+        # One key per coin, merged with "update": a union, so two clients on
+        # one slot (co-op) can never overwrite each other's pickups. Only the
+        # coins not yet stored are sent. See _merge_coin_store.
         if bundle != 1 and self._coins_dirty and self._coins_loaded and self._coins_key:
             self._coins_dirty = False
-            payload = {str(k): sorted(v) for k, v in self._coins_collected.items() if v}
-            try:
-                await ctx.send_msgs([{
-                    "cmd": "Set",
-                    "key": self._coins_key,
-                    "default": {},
-                    "want_reply": False,
-                    "operations": [{"operation": "replace", "value": payload}],
-                }])
-            except Exception:
-                self._coins_dirty = True       # retry next tick
+            pending = set(self._coins_pending)
+            payload = {f"{li_}:{i}": 1 for li_, i in sorted(pending)}
+            if payload:
+                try:
+                    await ctx.send_msgs([{
+                        "cmd": "Set",
+                        "key": self._coins_key,
+                        "default": {},
+                        "want_reply": False,
+                        "operations": [{"operation": "update", "value": payload}],
+                    }])
+                    self._coins_pending -= pending
+                except Exception:
+                    self._coins_dirty = True       # retry next tick
 
         # ── WALLET: publish coins collected per level ──
         # Lives here rather than in _process_shop so it is published for every

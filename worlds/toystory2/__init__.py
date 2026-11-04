@@ -1228,6 +1228,13 @@ class ToyStory2World(World):
                         cls = ItemClassification.filler
                     items_to_add.append(self._make_item(bundle_item_name, cls))
 
+        # ── CHALLENGE: PROGRESSIVE BATTERY CAPACITY (3.1.0) ──
+        # 4 raise the cap 3 -> 6 -> 9 -> 12 -> 14; Extra adds 17 and 20;
+        # Rechargeable adds one past the last cap (invincibility). They take
+        # filler slots in the balance step below.
+        for _ in range(self._battery_capacity_items()):
+            items_to_add.append(self._make_item("Progressive Battery Capacity"))
+
         # ── PRE-COLLECT MOVES IF NO MOVESANITY ───────────────
         if movesanity == 0:
             for move in MOVE_ITEMS:
@@ -1502,6 +1509,14 @@ class ToyStory2World(World):
 
     # ── SLOT DATA ─────────────────────────────────────────────
 
+    def _battery_capacity_items(self) -> int:
+        """How many Progressive Battery Capacity items this seed has (0 = off)."""
+        o = self.options
+        if not o.progressive_battery_capacity.value:
+            return 0
+        n = 4 + (2 if o.extra_battery_capacity.value else 0)
+        return n + (1 if o.rechargeable_battery_capacity.value else 0)
+
     def fill_slot_data(self) -> dict:
         options = self.options
         return {
@@ -1593,6 +1608,17 @@ class ToyStory2World(World):
             "combined_missions_required":       options.combined_missions_required.value,
             # Death Link
             "death_link":                       options.death_link.value,
+            # Challenge (3.1.0). Extra/Rechargeable are sent as 0 without
+            # Progressive Battery Capacity, since they only work with it.
+            "progressive_battery_capacity":     options.progressive_battery_capacity.value,
+            "extra_battery_capacity":           int(bool(options.progressive_battery_capacity.value
+                                                         and options.extra_battery_capacity.value)),
+            "rechargeable_battery_capacity":    int(bool(options.progressive_battery_capacity.value
+                                                         and options.rechargeable_battery_capacity.value)),
+            "lives_carry_more_weight":          options.lives_carry_more_weight.value,
+            "lives_carry_more_weight_spares_death_links": int(bool(
+                options.lives_carry_more_weight.value
+                and options.lives_carry_more_weight_spares_death_links.value)),
             # Traps
             "filler_replaced_with_traps":       options.filler_replaced_with_traps.value,
             "cutscene_trap_weight":             options.cutscene_trap_weight.value,

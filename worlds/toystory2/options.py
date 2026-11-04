@@ -736,7 +736,7 @@ class SkipSong(DefaultOnToggle):
 
 
 # ============================================================
-# DEATH LINK
+# CHALLENGE (3.1.0; was "Death Link")
 # ============================================================
 
 class DeathLink(Toggle):
@@ -744,6 +744,56 @@ class DeathLink(Toggle):
     versa. Highly recommended to turn on Never Game Over if you play with
     Death Link."""
     display_name = "Death Link"
+
+
+class ProgressiveBatteryCapacity(Toggle):
+    """Buzz's health starts capped at 3. Each Progressive Battery Capacity
+    item you find raises the cap: 3, 6, 9, 12, then the full 14.
+    Nothing heals Buzz past his current cap.
+
+    This makes the game a lot harder. I recommend raising the Extra Battery
+    filler weight and keeping Start Every Level With Full Health on (full
+    health then means your current cap), especially with Batterysanity on,
+    since that takes the batteries out of the levels."""
+    display_name = "Progressive Battery Capacity"
+
+
+class ExtraBatteryCapacity(Toggle):
+    """Needs Progressive Battery Capacity on; does nothing without it.
+
+    Adds two more Progressive Battery Capacity items that take Buzz past his
+    normal maximum: 3, 6, 9, 12, 14, 17, 20. The health bar stretches to fit,
+    so it looks a little odd above 14, but it works."""
+    display_name = "Extra Battery Capacity"
+
+
+class RechargeableBatteryCapacity(Toggle):
+    """Needs Progressive Battery Capacity on; does nothing without it.
+
+    Adds one more Progressive Battery Capacity item, beyond the last cap (14,
+    or 20 with Extra Battery Capacity). Once you have it, Buzz is
+    invincible: any damage he takes is put straight back.
+
+    Death links still kill him."""
+    display_name = "Rechargeable Battery Capacity"
+
+
+class LivesCarryMoreWeight(Toggle):
+    """When Buzz dies, he is sent back out to the Level Select once he
+    respawns, so the level (or boss fight) starts over from the beginning.
+
+    This is very hard, especially with Progressive Battery Capacity on. I
+    recommend raising the 1 Life and Extra Battery filler weights, and
+    turning on Never Game Over."""
+    display_name = "Lives Carry More Weight"
+
+
+class LivesCarryMoreWeightSparesDeathLinks(Toggle):
+    """Needs Lives Carry More Weight on; does nothing without it.
+
+    A death that came from someone else's death link doesn't send you out of
+    the level. You still lose the life."""
+    display_name = "Lives Carry More Weight: Spare Death Links"
 
 
 # ============================================================
@@ -931,8 +981,13 @@ class ToyStory2Options(PerGameCommonOptions):
     music_randomizer_mode:              MusicRandomizerMode
     oops_all_bangers_song:              OopsAllBangersSong
     skip_song:                          SkipSong
-    # Death Link
+    # Challenge (3.1.0)
     death_link:                         DeathLink
+    progressive_battery_capacity:       ProgressiveBatteryCapacity
+    extra_battery_capacity:             ExtraBatteryCapacity
+    rechargeable_battery_capacity:      RechargeableBatteryCapacity
+    lives_carry_more_weight:            LivesCarryMoreWeight
+    lives_carry_more_weight_spares_death_links: LivesCarryMoreWeightSparesDeathLinks
 
 
 # ============================================================
@@ -1016,7 +1071,12 @@ ts2_option_groups = [
         OopsAllBangersSong,
         SkipSong,
     ]),
-    OptionGroup("Death Link", [
+    OptionGroup("Challenge", [
         DeathLink,
+        ProgressiveBatteryCapacity,
+        ExtraBatteryCapacity,
+        RechargeableBatteryCapacity,
+        LivesCarryMoreWeight,
+        LivesCarryMoreWeightSparesDeathLinks,
     ]),
 ]

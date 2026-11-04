@@ -142,6 +142,11 @@ ITEM_TABLE: Dict[str, TS2ItemData] = {
     # Never in the random pool: one is locked onto each mission's own location
     # (and, for Hamm under Shopsanity, onto his dearest shop slot).
     "Mission Star":       TS2ItemData(BASE_ID + 86, prog),
+
+    # -- CHALLENGE (3.1.0) --
+    # Raises Buzz's health cap (Progressive Battery Capacity option). Useful,
+    # not progression: logic never asks how much health Buzz has.
+    "Progressive Battery Capacity": TS2ItemData(BASE_ID + 87, use),
 }
 
 # -- DYNAMIC CLASSIFICATION HELPERS --
