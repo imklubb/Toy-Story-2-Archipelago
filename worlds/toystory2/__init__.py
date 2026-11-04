@@ -1431,22 +1431,10 @@ class ToyStory2World(World):
             else:
                 items_to_add.append(self._make_item(name))
 
-        if pending_local:
-            try:
-                own_open = [l for l in self.multiworld.get_locations(self.player)
-                            if not l.is_event and l.item is None and not l.locked]
-                self.multiworld.random.shuffle(own_open)
-                idx = 0
-                for it in pending_local:
-                    if idx < len(own_open):
-                        own_open[idx].place_locked_item(it)
-                        idx += 1
-                    else:
-                        items_to_add.append(it)  # ran out of own spots: pool it
-            except Exception:
-                # Any failure: fall back to normal (non-local) filler so that
-                # generation always succeeds.
-                items_to_add.extend(pending_local)
+        # Placed in pre_fill, once the rules exist, so they can be kept out of
+        # the locations the first moves need (see pre_fill). Until then they are
+        # held here, outside the pool.
+        self._pending_local_filler = pending_local
 
         # Submit all items
         self.multiworld.itempool += items_to_add
@@ -1477,6 +1465,47 @@ class ToyStory2World(World):
             for lv in sorted(watch):
                 self.multiworld.register_indirect_condition(
                     self.multiworld.get_region(lv, self.player), fs)
+
+    # ── PRE FILL: LOCAL FILLER ────────────────────────────────
+
+    def pre_fill(self) -> None:
+        """Lock Local Filler into this slot's own LATE locations.
+
+        3.1.0 fix. Local Filler used to be locked at create_items into random
+        open locations. With Movesanity on and one starting level only a handful
+        of locations can be reached with no items at all, and the first moves
+        MUST go there -- when filler landed on them (it often did), the fill had
+        nowhere to start and failed: sometimes 1 item short, sometimes all of
+        them. The rules exist by now, so the filler skips every location that is
+        reachable with nothing, or with any one of this slot's progression items.
+        If that leaves too few, the rest go into the shared pool as normal
+        filler, which is what Local Filler always fell back to."""
+        pending = list(getattr(self, "_pending_local_filler", None) or [])
+        self._pending_local_filler = []
+        if not pending:
+            return
+        try:
+            from BaseClasses import CollectionState
+            own_open = [l for l in self.multiworld.get_locations(self.player)
+                        if l.address is not None and l.item is None and not l.locked]
+            base = CollectionState(self.multiworld)
+            early = {l for l in own_open if l.can_reach(base)}
+            prog_names = {i.name for i in self.multiworld.itempool
+                          if i.player == self.player and i.advancement}
+            for name in sorted(prog_names):
+                st = CollectionState(self.multiworld)
+                st.collect(self._make_item(name))
+                early |= {l for l in own_open if l not in early and l.can_reach(st)}
+            late = [l for l in own_open if l not in early]
+            self.random.shuffle(late)
+            for it in pending:
+                if late:
+                    late.pop().place_locked_item(it)
+                else:
+                    self.multiworld.itempool.append(it)
+        except Exception:
+            placed = {id(it) for it in pending if getattr(it, "location", None) is not None}
+            self.multiworld.itempool.extend(it for it in pending if id(it) not in placed)
 
     # ── FILLER ────────────────────────────────────────────────
 
