@@ -948,6 +948,14 @@ class ToyStory2World(World):
                 pool = [l for l in pool if l != "Airport Infiltration"]
             if options.omit_elevator_hop.value:
                 pool = [l for l in pool if l != "Elevator Hop"]
+            # 3.1.1: with Stomp shuffled (Movesanity on or LITE Weapons) there is
+            # nothing at all to do in Airport Infiltration without items, so as
+            # the ONLY starting level it made a seed that could never generate.
+            # Omit Airport Infiltration exists for exactly this; apply it
+            # automatically when it is the difference between a seed and none.
+            if (options.starting_levels.value == 1 and options.movesanity.value in (1, 2)
+                    and len(pool) > 1):
+                pool = [l for l in pool if l != "Airport Infiltration"]
             starting = min(options.starting_levels.value, len(pool))
 
             # Universal Tracker re-generates the world to derive logic, but it
@@ -1466,6 +1474,62 @@ class ToyStory2World(World):
                 self.multiworld.register_indirect_condition(
                     self.multiworld.get_region(lv, self.player), fs)
 
+    # ── PRE FILL: OPEN UP THE START ───────────────────────────
+
+    # Below this many open locations reachable from the start, the main fill
+    # risks running out of room at the very end (3.1.1).
+    START_AREA_TARGET = 16
+
+    def _seed_starting_area(self) -> None:
+        """Make sure the fill has room to start (3.1.1 fix).
+
+        With Movesanity on and one starting level, as few as 2 locations can be
+        reached before Buzz has any moves, against 100+ progression items. AP's
+        fill places items in random order, so those few spots often went to
+        items that open nothing (a token, a missing toy) and the last items had
+        nowhere left to go: "No more spots to place 1 items."
+
+        So, before the main fill: while fewer than START_AREA_TARGET open
+        locations are reachable, take one of this slot's progression items that
+        opens up more of the game from here -- picked at random, weighted by how
+        much it opens -- and put it in one of the reachable spots. Usually one
+        or two items. Seeds whose start is already roomy are untouched."""
+        try:
+            from BaseClasses import CollectionState
+            mw, player = self.multiworld, self.player
+            own_open = [l for l in mw.get_locations(player)
+                        if l.address is not None and l.item is None and not l.locked]
+            state = CollectionState(mw)
+            for _ in range(6):
+                reach = [l for l in own_open if l.item is None and l.can_reach(state)]
+                if len(reach) >= self.START_AREA_TARGET or not reach:
+                    return
+                pool = [i for i in mw.itempool if i.player == player and i.advancement
+                        and i.name != MISSION_STAR]
+                gains = {}
+                for name in sorted({i.name for i in pool}):
+                    st = state.copy() if hasattr(state, "copy") else None
+                    if st is None:
+                        st = CollectionState(mw)
+                        for it in getattr(self, "_start_seeded", []):
+                            st.collect(it)
+                    st.collect(self._make_item(name))
+                    n = sum(1 for l in own_open if l.item is None and l.can_reach(st))
+                    if n > len(reach):
+                        gains[name] = n - len(reach)
+                if not gains:
+                    return
+                names = sorted(gains)
+                pick = self.random.choices(names, weights=[gains[n] for n in names])[0]
+                item = next(i for i in pool if i.name == pick)
+                mw.itempool.remove(item)
+                spot = self.random.choice(reach)
+                spot.place_locked_item(item)
+                state.collect(item)
+                self._start_seeded = getattr(self, "_start_seeded", []) + [item]
+        except Exception:
+            return
+
     # ── PRE FILL: LOCAL FILLER ────────────────────────────────
 
     def pre_fill(self) -> None:
@@ -1480,6 +1544,7 @@ class ToyStory2World(World):
         reachable with nothing, or with any one of this slot's progression items.
         If that leaves too few, the rest go into the shared pool as normal
         filler, which is what Local Filler always fell back to."""
+        self._seed_starting_area()
         pending = list(getattr(self, "_pending_local_filler", None) or [])
         self._pending_local_filler = []
         if not pending:

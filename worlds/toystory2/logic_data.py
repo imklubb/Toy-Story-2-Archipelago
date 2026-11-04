@@ -136,7 +136,7 @@ ALL_LOCATIONS: List[Loc] = [
     Loc("Andy's House - Green Laser", "Andy's House", 'Green Laser Sanity', 0, None, '', '', '', 'Double Jump and Ledge Grab and Pole Climb', 'Double Jump and (Ledge Grab or Pole Climb)', 'Double Jump', '', ''),
     Loc("Andy's House - Battery - Andy's Room", "Andy's House", 'Batterysanity', 0, None, '', '', '', '(Double Jump or Ledge Grab) and Push and Pole Climb', 'Double Jump and (Ledge Grab or Pole Climb)', '', '', ''),
     Loc("Andy's House - Battery - Attic", "Andy's House", 'Batterysanity', 0, None, '', '', '', 'Push and Pole Climb and Ledge Grab and (Double Jump or Pole Vault)', '(Pole Climb and Double Jump and Pole Vault) or (Pole Climb and Double Jump and Ledge Grab)', '', '', ''),
-    Loc("Andy's House - Battery - Basement", "Andy's House", 'Batterysanity', 0, None, '', '', '', 'Double Jump and Ledge Grab and Pole Climb', 'Double Jump and Ledge Grab', 'Double Jump', '', ''),
+    Loc("Andy's House - Battery - Basement", "Andy's House", 'Batterysanity', 0, None, '', '', '', 'Double Jump and Ledge Grab and Pole Climb', 'Double Jump or Ledge Grab', 'Double Jump', '', ''),
     Loc("Andy's House - Battery - Garage", "Andy's House", 'Batterysanity', 0, None, '', '', '', 'Ledge Grab and Double Jump and Pole Climb', 'Double Jump and (Ledge Grab or Pole Climb)', 'Double Jump', '', ''),
     Loc("Andy's House - Battery - Living Room", "Andy's House", 'Batterysanity', 0, None, '', '', '', 'Stomp and (Double Jump or Ledge Grab or Pole Climb)', 'Stomp', 'Double Jump and Ledge Grab', '', ''),
     Loc("Andy's House - Battery - Handrail", "Andy's House", 'Batterysanity', 0, None, '', '', '', 'Double Jump or Pole Climb', 'Ledge Grab', '', '', ''),
