@@ -207,6 +207,30 @@ try:
                 "in BizHawk's Lua Console." % (lua_dir, *want))
         return want
 
+    _TS2_DEBUG_DIR = "ts2_debug"
+    _TS2_DEBUG_FILES = ("ts2_debug.txt", "ts2_debug.old.txt", "ts2_freeze_dump.bin")
+
+    def _ts2_prepare_debug_dir():
+        """3.1.3: ts2.lua's debug files live in their own folder next to it, so a
+        player can delete them all at once. Lua can't create a folder without
+        popping a command window, so the client makes it -- and moves in the
+        files 3.1.2 left loose in data/lua. A file BizHawk still has open
+        can't be moved on Windows; it is simply left for next time."""
+        import os
+        import Utils
+        lua_dir = Utils.local_path("data", "lua")
+        if not os.path.isdir(lua_dir):
+            return
+        dbg = os.path.join(lua_dir, _TS2_DEBUG_DIR)
+        os.makedirs(dbg, exist_ok=True)
+        for name in _TS2_DEBUG_FILES:
+            src, dst = os.path.join(lua_dir, name), os.path.join(dbg, name)
+            if os.path.isfile(src) and not os.path.exists(dst):
+                try:
+                    os.replace(src, dst)
+                except OSError:
+                    pass
+
     async def _ts2_lua_watchdog(ctx):
         """Guard 2: explain a BizHawk connection that never comes."""
         import asyncio
@@ -215,6 +239,10 @@ try:
             want = _ts2_check_installed_lua(ctx)
         except Exception:
             logging.getLogger("Client").exception("[TS2] ts2.lua version check failed")
+        try:
+            _ts2_prepare_debug_dir()
+        except Exception:
+            logging.getLogger("Client").exception("[TS2] could not set up the debug folder")
         try:
             from worlds._bizhawk import ConnectionStatus
             import Utils
@@ -808,6 +836,9 @@ class ToyStory2World(World):
             return 0
         if self._is_coinsanity() and self.options.coin_total_per_level.value == 1:
             return COIN_ECONOMY_CAP
+        rolled = getattr(self, "_coin_total_map", {}).get(level)
+        if rolled:
+            return rolled
         return min(physical, COIN_ECONOMY_CAP)
 
     def _num_received_bundles(self, level: str) -> int:
@@ -1063,6 +1094,34 @@ class ToyStory2World(World):
             _cb.value = 0
         elif _cb.value == 0:          # a UT pass restoring an "all" seed
             options.coinsanity_checks_all_coins.value = 1
+
+        # ── COIN TOTAL: RANDOM RANGE (3.1.3) ──────────────────
+        # Each level's worth is rolled once, here, before the shop prices that
+        # are based on it. Universal Tracker takes the real seed's totals from
+        # slot_data (coin_totals) instead of re-rolling with its own RNG.
+        # With Coinsanity off it does nothing, exactly like Uniform 99: the
+        # only coins that exist then are the ones in the level.
+        self._coin_total_map: Dict[str, int] = {}
+        if self._is_coinsanity() and options.coin_total_per_level.value == 2:
+            restored = _ut_sd.get("coin_totals") if isinstance(_ut_sd, dict) else None
+            if isinstance(restored, dict) and restored:
+                self._coin_total_map = {
+                    lvl: int(v) for lvl, v in restored.items() if lvl in COIN_LEVELS and int(v) > 0
+                }
+            else:
+                lo, hi = sorted((options.coin_total_random_min.value,
+                                 options.coin_total_random_max.value))
+                if self._is_hamm_vanilla() and lo < 50:
+                    # Hamm's token is "hold 50 coins": a level worth less could
+                    # never give it, and the seed couldn't generate.
+                    logging.warning(
+                        f"[Toy Story 2] {self.multiworld.get_player_name(self.player)}: Coin Total Random Range "
+                        f"minimum raised from {lo} to 50, because Hamm Checks is "
+                        f"Vanilla and his token needs 50 coins.")
+                    lo, hi = 50, max(hi, 50)
+                for lvl in COIN_LEVELS:
+                    if self._physical_coins(lvl) > 0:
+                        self._coin_total_map[lvl] = self.random.randint(lo, hi)
 
         # ── HAMM'S SHOP ───────────────────────────────────────
         # Prices are rolled ONCE here so create_regions, create_items, set_rules

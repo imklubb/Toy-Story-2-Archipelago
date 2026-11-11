@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Toy Story 2 (PS1) Archipelago - ALL-IN-ONE BizHawk script
 -- ----------------------------------------------------------------------------
--- CONNECTOR VERSION: 3.1.2   <-- must match the .apworld release.
+-- CONNECTOR VERSION: 3.1.3   <-- must match the .apworld release.
 --   If a player reports odd behaviour (e.g. checks sending early), have them
 --   confirm this line. It is also printed in the BizHawk Lua console on load and
 --   again when settings are received, so they can read it back without opening
@@ -28,16 +28,20 @@
 -- Single source of truth for the connector release version (see header). Bump this
 -- in lockstep with the .apworld release. Global so it stays in scope across the
 -- Part 1 / Part 2 do...end blocks without consuming a local slot.
-TS2_VERSION = "3.1.2"
+TS2_VERSION = "3.1.3"
 -- Free-text build tag, printed beside the version on load. NOT parsed anywhere:
 -- the client and the title screen only ever read TS2_VERSION, so a hotfix can
 -- be told apart in a player's console without tripping the version check.
 TS2_BUILD = nil
 
 -- ── Debug log (ON by default since 3.1.2) ──────────────────────────────────
--- Every session writes ts2_debug.txt next to ts2.lua (normally
--- Archipelago\data\lua -- BizHawk runs a script from its own folder), so a
--- player who hits a crash already has the log when they report it. A seed whose
+-- Every session writes ts2_debug.txt in a ts2_debug folder next to ts2.lua
+-- (normally Archipelago\data\lua\ts2_debug -- BizHawk runs a script from its
+-- own folder), so a player who hits a crash already has the log when they
+-- report it, and can delete the whole folder whenever they like. Lua can't
+-- make folders without popping a command window, so the CLIENT creates it
+-- (3.1.3); without it (no client, or ts2.lua loaded from somewhere else) the
+-- files go straight next to ts2.lua as in 3.1.2. A seed whose
 -- yaml has "Turn Debug Off" on switches it off: the client says so through
 -- DEBUG_ADDR, and until it does, lines are held in memory rather than written
 -- (so a debug-off player never gets a file). If no client turns up within
@@ -57,6 +61,18 @@ TS2_DEBUG_FILE = "ts2_debug.txt"
 TS2_DEBUG_OLD_FILE = "ts2_debug.old.txt"        -- the previous log, once it gets big
 TS2_DEBUG_MAX_BYTES = 5 * 1024 * 1024
 TS2_DEBUG_DUMP_FILE = "ts2_freeze_dump.bin"
+TS2_DEBUG_DIR = "ts2_debug"
+ts2_dbg_dir_ok = nil         -- does TS2_DEBUG_DIR exist? (checked on first use)
+-- Where a debug file goes: inside TS2_DEBUG_DIR when it exists, else beside
+-- ts2.lua. Opening a file for append inside it only works if it exists.
+function ts2_dbg_path(name)
+    if ts2_dbg_dir_ok == nil then
+        local f = io.open(TS2_DEBUG_DIR .. "/" .. TS2_DEBUG_FILE, "a")
+        ts2_dbg_dir_ok = f ~= nil
+        if f then f:close() end
+    end
+    return ts2_dbg_dir_ok and (TS2_DEBUG_DIR .. "/" .. name) or name
+end
 TS2_DEBUG_HEARTBEAT = 600   -- frames between heartbeat snapshots (~10s at 60fps)
 TS2_DEBUG_DECIDE_FRAMES = 3600   -- write without a client after ~60s
 TS2_DEBUG_HOLD_MAX = 3000        -- lines held while undecided
@@ -75,16 +91,16 @@ function ts2_dbg_open()
     if ts2_dbg_handle then return ts2_dbg_handle end
     -- Keep the file from growing forever now that it is always on: past the
     -- cap, the current log becomes ts2_debug.old.txt and a fresh one starts.
-    local f = io.open(TS2_DEBUG_FILE, "rb")
+    local f = io.open(ts2_dbg_path(TS2_DEBUG_FILE), "rb")
     if f then
         local size = f:seek("end") or 0
         f:close()
         if size > TS2_DEBUG_MAX_BYTES then
-            pcall(os.remove, TS2_DEBUG_OLD_FILE)
-            pcall(os.rename, TS2_DEBUG_FILE, TS2_DEBUG_OLD_FILE)
+            pcall(os.remove, ts2_dbg_path(TS2_DEBUG_OLD_FILE))
+            pcall(os.rename, ts2_dbg_path(TS2_DEBUG_FILE), ts2_dbg_path(TS2_DEBUG_OLD_FILE))
         end
     end
-    ts2_dbg_handle = io.open(TS2_DEBUG_FILE, "a")
+    ts2_dbg_handle = io.open(ts2_dbg_path(TS2_DEBUG_FILE), "a")
     if ts2_dbg_handle then
         local function g(fn) local ok, v = pcall(fn); return ok and tostring(v) or "?" end
         ts2_dbg_handle:write(string.format(
@@ -138,7 +154,8 @@ function ts2_debug_decide()
         end
         ts2_dbg_held = {}
         if not SETTINGS_SEEN then ts2_debug("no client settings after 60s -- logging anyway") end
-        print("[TS2] Debug log on: " .. TS2_DEBUG_FILE .. ", in the same folder as ts2.lua.")
+        print("[TS2] Debug log on: " .. ts2_dbg_path(TS2_DEBUG_FILE)
+              .. (ts2_dbg_dir_ok and ", in the folder next to ts2.lua." or ", next to ts2.lua."))
     end
 end
 
@@ -225,10 +242,16 @@ function ts2_debug_watch(level)
 end
 -- Freeze detector. The game redraws its transform table (0x180000-0x19FFFF)
 -- every frame while a level is running; a crashed PS1 CPU stops touching it.
--- Sampled every 30 frames, and only while the level is live and not paused,
--- so menus and loading screens can't trip it. 10 seconds of no change in a
--- live level is reported once, with a RAM dump taken while the crash is
--- still on screen.
+-- 3.1.3: the game's own globals (0x0A0000-0x0BFFFF) are sampled too, because
+-- they keep ticking through dialogs and quiet moments that can leave the
+-- drawing static, and a crashed CPU stops those as well. Sampled every 30
+-- frames, and only while the level is live and not paused, so menus and
+-- loading screens can't trip it. 10 seconds of nothing changing in a live
+-- level is reported (at most TS2_DEBUG_FREEZE_MAX times a session), with one
+-- RAM dump taken while the crash is still on screen.
+-- (3.1.2 also asked BizHawk for the CPU registers here. Nymashock doesn't
+-- support that and prints an error to the Lua Console, pcall or not.)
+TS2_DEBUG_FREEZE_MAX = 3
 function ts2_debug_freeze(level, live)
     local fz = ts2_dbg_freeze
     if not live or mainmemory.read_u8(0x0A10F4) ~= 0 then fz.sig = nil; fz.same = 0; return end
@@ -237,25 +260,21 @@ function ts2_debug_freeze(level, live)
     for i = 0, 127 do
         acc = (acc * 31 + mainmemory.read_u32_le(0x180000 + i * 0x400)) % 4294967291
     end
+    for i = 0, 255 do
+        acc = (acc * 31 + mainmemory.read_u32_le(0x0A0000 + i * 0x200)) % 4294967291
+    end
     if acc == fz.sig then fz.same = fz.same + 30 else fz.sig = acc; fz.same = 0; fz.reported = false end
-    if fz.same >= 600 and not fz.reported then
+    if fz.same >= 600 and not fz.reported and (fz.count or 0) < TS2_DEBUG_FREEZE_MAX then
         fz.reported = true
-        local regs = ""
-        local ok, r = pcall(emu.getregisters)
-        if ok and type(r) == "table" then
-            local pc = r["pc"] or r["PC"]
-            if pc then regs = string.format(" pc=%08X", pc) end
-            local ra = r["ra"] or r["r31"]
-            if ra then regs = regs .. string.format(" ra=%08X", ra) end
-        end
+        fz.count = (fz.count or 0) + 1
         ts2_debug(string.format(
-            "FREEZE? the game has not drawn anything new for 10s in level %d (hp=%d lives=%d)%s",
-            level, mainmemory.read_u8(0x0B221E), mainmemory.read_u8(0x0B2222), regs))
+            "FREEZE? nothing in the game has changed for 10s in level %d (hp=%d lives=%d)",
+            level, mainmemory.read_u8(0x0B221E), mainmemory.read_u8(0x0B2222)))
         if not fz.dumped then
             fz.dumped = true
             local okd, err = pcall(function()
-                local out = io.open(TS2_DEBUG_DUMP_FILE, "wb")
-                if not out then error("could not open " .. TS2_DEBUG_DUMP_FILE) end
+                local out = io.open(ts2_dbg_path(TS2_DEBUG_DUMP_FILE), "wb")
+                if not out then error("could not open " .. ts2_dbg_path(TS2_DEBUG_DUMP_FILE)) end
                 local CH = 0x10000
                 for base = 0, 0x200000 - CH, CH do
                     local t = mainmemory.read_bytes_as_array and mainmemory.read_bytes_as_array(base, CH)
@@ -274,7 +293,7 @@ function ts2_debug_freeze(level, live)
                 end
                 out:close()
             end)
-            ts2_debug(okd and ("RAM saved to " .. TS2_DEBUG_DUMP_FILE .. " -- send it with this log")
+            ts2_debug(okd and ("RAM saved to " .. ts2_dbg_path(TS2_DEBUG_DUMP_FILE) .. " -- send it with this log")
                           or ("RAM dump failed: " .. tostring(err)))
         end
     end
@@ -6618,7 +6637,7 @@ event.onframestart(function()
             else
                 -- Recorded even with debug OFF: this runs at most once per
                 -- session and it is the single most useful line in a bug report.
-                local h = io.open(TS2_DEBUG_FILE, "a")
+                local h = io.open(ts2_dbg_path(TS2_DEBUG_FILE), "a")
                 if h then
                     h:write(string.format(
                         "\n==== ts2 SCRIPT ERROR (connector %s) ====\n%s\n",

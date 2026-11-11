@@ -258,9 +258,9 @@ toward their coin counter as well.
 - **No starting items / nothing unlocked:** You most likely loaded the Lua off the
   title screen. Return to the title screen after pressing Start (the main menu),
   reload `ts2.lua`, and reconnect.
-- **Debug log:** `ts2.lua` keeps a log called `ts2_debug.txt` in the same folder as
-  `ts2.lua` (normally `Archipelago/data/lua/`). If the game freezes mid-level it also
-  saves `ts2_freeze_dump.bin` there. Send both with any crash or bug report. It's on by
+- **Debug log:** `ts2.lua` keeps a log called `ts2_debug.txt` in a `ts2_debug` folder next
+  to `ts2.lua` (normally `Archipelago/data/lua/ts2_debug/`). If the game freezes mid-level
+  it also saves `ts2_freeze_dump.bin` there. You can delete the whole folder any time. Send both with any crash or bug report. It's on by
   default; the **Turn Debug Off** option (Debug group) switches it off for a seed.
 - **Client stuck on "Awaiting connection to BizHawk":** the client keeps the right
   `ts2.lua` in `Archipelago/data/lua/` and replaces an older copy there when it starts.

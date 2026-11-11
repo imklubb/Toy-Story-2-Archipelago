@@ -322,6 +322,12 @@ class CoinTotalPerLevel(Choice):
     evens out how much money each level is worth and puts every shop on the same
     footing.
 
+    Random Range - every level gets its own random total between Coin Total
+    Random Range Minimum and Maximum below, rolled with the seed. A level can
+    end up worth more or less than it really holds; Hamm's shop prices follow
+    each level's own total. With Hamm Checks on Vanilla, no level goes below 50,
+    since Hamm's token needs 50 coins.
+
     Uniform 99 ADDS items to the pool, because a level that holds 63 coins still
     has to be sent 99 coins' worth of bundles. How many depends on your received
     bundle size: at size 5 it is 200 Coin Bundle items instead of 168, which is
@@ -338,7 +344,30 @@ class CoinTotalPerLevel(Choice):
     display_name = "Coin Total Per Level"
     option_vanilla = 0
     option_uniform_99 = 1
+    option_random_range = 2
     default = 0
+
+
+class CoinTotalRandomMin(Range):
+    """Only used when Coin Total Per Level is Random Range (and Coinsanity is on).
+
+    The fewest coins a level can be worth. If it is set above the maximum, the
+    two are swapped."""
+    display_name = "Coin Total Random Range Minimum"
+    range_start = 1
+    range_end = 99
+    default = 50
+
+
+class CoinTotalRandomMax(Range):
+    """Only used when Coin Total Per Level is Random Range (and Coinsanity is on).
+
+    The most coins a level can be worth. 99 is the most the coin counter can
+    show."""
+    display_name = "Coin Total Random Range Maximum"
+    range_start = 1
+    range_end = 99
+    default = 99
 
 
 class HammChecks(Choice):
@@ -817,8 +846,9 @@ class LivesCarryMoreWeightSparesDeathLinks(Toggle):
 class TurnDebugOff(Toggle):
     """Debug logging is ON by default. Turn this on to switch it off.
 
-    While it's on, ts2.lua writes a plain text file called ts2_debug.txt in the
-    same folder as ts2.lua (normally Archipelago\\data\\lua). It's a running
+    While it's on, ts2.lua writes a plain text file called ts2_debug.txt in a
+    ts2_debug folder next to ts2.lua (normally Archipelago\\data\\lua\\ts2_debug),
+    which you can delete whenever you like. It's a running
     diary of your session: the script and BizHawk versions, connecting to the
     client, every level you enter and leave, items and traps arriving, death
     links, deaths, boss health during boss fights, the messages in the
@@ -988,6 +1018,8 @@ class ToyStory2Options(PerGameCommonOptions):
     coinsanity_checks_all_coins:        CoinsanityChecksAllCoins
     coinsanity_received_bundle_size:    CoinsanityReceivedBundleSize
     coin_total_per_level:               CoinTotalPerLevel
+    coin_total_random_min:              CoinTotalRandomMin
+    coin_total_random_max:              CoinTotalRandomMax
     hamm_checks:                        HammChecks
     hamm_shop_items:                    HammShopItems
     hamm_shop_price_pressure:           HammShopPricePressure
@@ -1080,6 +1112,8 @@ ts2_option_groups = [
         CoinsanityChecksAllCoins,
         CoinsanityReceivedBundleSize,
         CoinTotalPerLevel,
+        CoinTotalRandomMin,
+        CoinTotalRandomMax,
         HammChecks,
         HammShopItems,
         HammShopPricePressure,
