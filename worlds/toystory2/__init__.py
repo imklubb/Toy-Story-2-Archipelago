@@ -128,6 +128,142 @@ try:
                 BizHawkClientContext.make_gui)
             BizHawkClientContext._ts2_gui_wrapped = True
 
+    # ── OLD-LUA FAIL-SAFE (3.1.2) ─────────────────────────────
+    # A player once spent an evening on a ts2.lua from 1.0.1: it never opens a
+    # connection, so the client sat on "Awaiting connection to BizHawk" and
+    # nothing anywhere said why. Two guards, both client-side because an old
+    # Lua cannot be taught anything:
+    #   1. At startup, read Archipelago/data/lua/ts2.lua off disk. If it is
+    #      missing or older than the copy inside this apworld, put the bundled
+    #      one there (the old file is kept as ts2.lua.old) and say so in red.
+    #   2. If BizHawk still hasn't connected after a while, say what an old or
+    #      misplaced ts2.lua looks like in the Lua Console and how to fix it.
+    # The connected case (a loaded Lua from another release) is already caught
+    # by ts2_client._check_environment through the version beacon.
+
+    _TS2_NO_BIZHAWK_HINT_SECONDS = 30
+
+    def _ts2_lua_version(text):
+        """(major, minor, patch) from a ts2.lua's TS2_VERSION line, or None for
+        a script too old to carry one (anything before 2.x)."""
+        import re as _re
+        m = _re.search(r'^TS2_VERSION\s*=\s*"(\d+)\.(\d+)\.(\d+)"', text, _re.M)
+        return tuple(int(x) for x in m.groups()) if m else None
+
+    def _ts2_say(ctx, text, red=True):
+        import sys as _sys
+        mod = _sys.modules.get(__name__ + ".ts2_client")
+        if red and mod is not None and hasattr(mod, "say_red"):
+            mod.say_red(ctx, text)
+        else:
+            logging.getLogger("Client").warning(text)
+
+    def _ts2_check_installed_lua(ctx):
+        """Guard 1: make Archipelago/data/lua/ts2.lua the bundled version."""
+        import os
+        import pkgutil
+        import Utils
+        bundled = pkgutil.get_data(__name__, "docs/ts2.lua")
+        if not bundled:
+            return None
+        want = _ts2_lua_version(bundled.decode("utf-8", "replace"))
+        if want is None:
+            return None
+        lua_dir = Utils.local_path("data", "lua")
+        path = os.path.join(lua_dir, "ts2.lua")
+        have = None
+        exists = os.path.isfile(path)
+        if exists:
+            with open(path, "rb") as f:
+                have = _ts2_lua_version(f.read().decode("utf-8", "replace"))
+            if have is not None and have >= want:
+                return want                 # current, or a newer dev build
+        old_name = "an old ts2.lua" if have is None else "ts2.lua v%d.%d.%d" % have
+        try:
+            os.makedirs(lua_dir, exist_ok=True)
+            if exists:
+                backup = path + ".old"
+                if os.path.exists(backup):
+                    os.remove(backup)
+                os.replace(path, backup)
+            with open(path, "wb") as f:
+                f.write(bundled)
+        except Exception as exc:
+            _ts2_say(ctx,
+                "[TS2] %s is %s, but this client needs v%d.%d.%d, and I couldn't "
+                "replace it (%s). Copy the ts2.lua from this release into that folder "
+                "yourself, then load it in BizHawk's Lua Console."
+                % (path, old_name if exists else "missing", *want, exc))
+            return want
+        if exists:
+            _ts2_say(ctx,
+                "[TS2] Your %s was replaced with ts2.lua v%d.%d.%d from this release "
+                "(the old one is saved as ts2.lua.old in %s). If BizHawk already has "
+                "ts2.lua open, reload it: in the Lua Console, remove it and open "
+                "ts2.lua again from that folder." % (old_name, *want, lua_dir))
+        else:
+            _ts2_say(ctx,
+                "[TS2] ts2.lua was missing from %s, so I put v%d.%d.%d there. Open it "
+                "in BizHawk's Lua Console." % (lua_dir, *want))
+        return want
+
+    async def _ts2_lua_watchdog(ctx):
+        """Guard 2: explain a BizHawk connection that never comes."""
+        import asyncio
+        want = None
+        try:
+            want = _ts2_check_installed_lua(ctx)
+        except Exception:
+            logging.getLogger("Client").exception("[TS2] ts2.lua version check failed")
+        try:
+            from worlds._bizhawk import ConnectionStatus
+            import Utils
+            lua_dir = Utils.local_path("data", "lua")
+        except Exception:
+            return
+        waited, hinted = 0, False
+        while not ctx.exit_event.is_set():
+            try:
+                await asyncio.wait_for(ctx.exit_event.wait(), 5)
+                return
+            except asyncio.TimeoutError:
+                pass
+            status = getattr(getattr(ctx, "bizhawk_ctx", None), "connection_status", None)
+            if status == ConnectionStatus.CONNECTED:
+                waited, hinted = 0, False
+                continue
+            waited += 5
+            if waited >= _TS2_NO_BIZHAWK_HINT_SECONDS and not hinted:
+                hinted = True
+                _ts2_say(ctx,
+                    "[TS2] Still no connection to BizHawk. Check BizHawk's Lua Console:\n"
+                    "  - ts2.lua should be listed and running (not paused or stopped).\n"
+                    "  - It should print \"(connector v%s)\" and then \"Looking for "
+                    "client...\". If it stops at \"Waiting for Python client to write "
+                    "settings...\" with no version number, that ts2.lua is an old "
+                    "release.\n"
+                    "  - Open ts2.lua from %s, not from Downloads or anywhere else."
+                    % ("%d.%d.%d" % want if want else "3.x", lua_dir))
+
+    def _install_lua_watchdog():
+        """Start _ts2_lua_watchdog with every client context. run_cli is called
+        once, inside the running loop, by both launch paths. Idempotent."""
+        from worlds._bizhawk.context import BizHawkClientContext
+        if getattr(BizHawkClientContext, "_ts2_lua_watchdog", False):
+            return
+        _orig_run_cli = BizHawkClientContext.run_cli
+
+        def run_cli(self):
+            result = _orig_run_cli(self)
+            if not getattr(self, "_ts2_lua_watchdog_task", None):
+                import asyncio
+                self._ts2_lua_watchdog_task = asyncio.create_task(
+                    _ts2_lua_watchdog(self), name="TS2LuaWatchdog")
+            return result
+
+        BizHawkClientContext.run_cli = run_cli
+        BizHawkClientContext._ts2_lua_watchdog = True
+
     def _ts2_ut_available():
         """True if Universal Tracker (the `tracker` apworld) is importable."""
         try:
@@ -254,6 +390,7 @@ try:
         import logging
         _install_self_send_filter()
         _install_title_wrap()
+        _install_lua_watchdog()
         if _ts2_ut_available():
             try:
                 _run_ts2_with_tracker(*args)
@@ -914,6 +1051,18 @@ class ToyStory2World(World):
                         _attr.value = _val
                     except Exception:
                         pass
+
+        # ── COINSANITY: ALL COINS ─────────────────────────────
+        # Everything downstream (locations, rules, slot_data, the client, the
+        # Lua and the tracker) still reads "checks bundle size 0" as ALL, the
+        # way the old Choice spelled it. Fold the 3.1.2 toggle -- and a pre-3.1.2
+        # yaml's "all" -- into that one value here, once.
+        _cb = options.coinsanity_checks_bundle_size
+        if options.coinsanity_checks_all_coins.value or getattr(_cb, "legacy_all", False):
+            options.coinsanity_checks_all_coins.value = 1
+            _cb.value = 0
+        elif _cb.value == 0:          # a UT pass restoring an "all" seed
+            options.coinsanity_checks_all_coins.value = 1
 
         # ── HAMM'S SHOP ───────────────────────────────────────
         # Prices are rolled ONCE here so create_regions, create_items, set_rules
@@ -1637,6 +1786,7 @@ class ToyStory2World(World):
             "movesanity":                       options.movesanity.value,
             "coinsanity":                       options.coinsanity.value,
             "coinsanity_checks_bundle_size":    options.coinsanity_checks_bundle_size.value,
+            "coinsanity_checks_all_coins":      options.coinsanity_checks_all_coins.value,
             "coinsanity_received_bundle_size":  options.coinsanity_received_bundle_size.value,
             "coin_total_per_level":             options.coin_total_per_level.value,
             # What each level is worth in coins, after the option above. The
@@ -1713,6 +1863,11 @@ class ToyStory2World(World):
             "lives_carry_more_weight_spares_death_links": int(bool(
                 options.lives_carry_more_weight.value
                 and options.lives_carry_more_weight_spares_death_links.value)),
+            # Debug (3.1.2)
+            "turn_debug_off":                   options.turn_debug_off.value,
+            # The tracker builds the client's seed-scoped coin record key from
+            # this (3.1.2: per-coin pins in bundled Coinsanity).
+            "seed_name":                        getattr(self.multiworld, "seed_name", ""),
             # Traps
             "filler_replaced_with_traps":       options.filler_replaced_with_traps.value,
             "cutscene_trap_weight":             options.cutscene_trap_weight.value,

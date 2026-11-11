@@ -307,6 +307,11 @@ LEVEL_LIVE_ADDR                 = (0x1FEC24, 1, "MainRAM")
 CHALLENGE_ADDR                  = (0x1FEC25, 1, "MainRAM")
 CHALLENGE_TAG                   = 0xA0
 BATTERY_CAP_COUNT_ADDR          = (0x1FEC26, 1, "MainRAM")
+# Debug log on/off (3.1.2), client -> lua, written every tick: 0xD0 on, 0xD1
+# when the yaml has Turn Debug Off. The Lua holds its log lines until it sees
+# this, so a debug-off seed never gets a file.
+DEBUG_ADDR                      = (0x1FEC27, 1, "MainRAM")
+DEBUG_TAG                       = 0xD0
 # The seed's Quick Loads option is the starting state. A /speedup during a seed
 # is remembered FOR THAT SEED (keyed by seed name + slot), so reconnecting doesn't
 # undo the player's choice -- and it can never leak into a different seed.
@@ -443,8 +448,9 @@ def _cmd_speedup(self, state: str = "") -> bool:
                 "levels are fast-forwarded and X is pressed for you." if handler.quick_loads
                 else "OFF -- loading screens play at normal speed."))
     return True
-# 0x1FEC20 quick loads, 0x1FEC21 feature flags, 0x1FEC22-23 missions, 0x1FEC24 level live.
-# free: 0x1FEC25 - 0x1FEC3F
+# 0x1FEC20 quick loads, 0x1FEC21 feature flags, 0x1FEC22-23 missions, 0x1FEC24 level live,
+# 0x1FEC25-26 challenge, 0x1FEC27 debug log, 0x1FEC28-2B spin meter mirror (lua only).
+# free: 0x1FEC2C - 0x1FEC3F
 # The item name gets a whole 36-column line to itself, so a recipient's name has
 # to be capped or a long one would eat the item it is attached to. Eight
 # characters is enough to tell WHO it is for, which is all that line needs to do
@@ -575,7 +581,7 @@ LUA_BEACON_BEAT, LUA_BEACON_ERR = 4, 5
 LUA_BEACON_VER                  = 6             # major, minor, patch
 
 # ── environment checks (2.3.0) ──────────────────────────────────────────────
-EXPECTED_LUA_VERSION            = (3, 1, 1)     # must match TS2_VERSION in ts2.lua
+EXPECTED_LUA_VERSION            = (3, 1, 2)     # must match TS2_VERSION in ts2.lua
 MIN_AP_VERSION                  = (0, 6, 4)     # must match archipelago.json
 
 # Disc check. Every address ts2.lua patches is revision-specific, so on the wrong
@@ -1865,14 +1871,16 @@ class ToyStory2Client(BizHawkClient):
             problems.append(
                 "ts2.lua is not from this release - it does not publish a version. "
                 "Load the ts2.lua that shipped with this .apworld (v%d.%d.%d); the "
-                "one currently in BizHawk will not send checks correctly."
-                % EXPECTED_LUA_VERSION)
+                "one currently in BizHawk will not send checks correctly. This "
+                "client keeps the right one in Archipelago\\data\\lua - open "
+                "it from there." % EXPECTED_LUA_VERSION)
         else:
             lua_ver = (v[LUA_BEACON_VER], v[LUA_BEACON_VER + 1], v[LUA_BEACON_VER + 2])
             if lua_ver != EXPECTED_LUA_VERSION:
                 problems.append(
                     "Connector version mismatch: ts2.lua is v%d.%d.%d but this .apworld "
-                    "is v%d.%d.%d. Use the ts2.lua from this release."
+                    "is v%d.%d.%d. Use the ts2.lua from this release - this client "
+                    "keeps it in Archipelago\\data\\lua, so open it from there."
                     % (lua_ver + EXPECTED_LUA_VERSION))
 
         # 2. Archipelago version ----------------------------------------------
@@ -2385,6 +2393,7 @@ class ToyStory2Client(BizHawkClient):
         writes += [
             (CHALLENGE_ADDR[0], [_ch], "MainRAM"),
             (BATTERY_CAP_COUNT_ADDR[0], [min(_pbc, 255)], "MainRAM"),
+            (DEBUG_ADDR[0], [DEBUG_TAG | (1 if sd.get("turn_debug_off", 0) else 0)], "MainRAM"),
         ]
 
         # Level unlock bitmask: ONLY write it in OPEN mode, where unlocks come from

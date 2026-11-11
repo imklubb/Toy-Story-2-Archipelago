@@ -253,25 +253,44 @@ class Coinsanity(Toggle):
     display_name = "Coinsanity"
 
 
-class CoinsanityChecksBundleSize(Choice):
+class CoinsanityChecksBundleSize(Range):
     """If Coinsanity is not turned on, this does nothing.
 
-    Choose the amount coins needed per level to send checks."""
+    How many coins you gather in one go through a level to send each check.
+    At 1, every coin is its own check. At 10, a level holding 63 coins has
+    checks at 10, 20, 30, 40, 50, 60 and 63 - the last check always lands on
+    the level's final coin.
+
+    Ignored when Coinsanity Checks All Coins is on."""
     display_name = "Coinsanity Checks Bundle Size"
-    option_1 = 1
-    option_5 = 5
-    option_10 = 10
-    option_15 = 15
-    option_20 = 20
-    option_25 = 25
-    option_all = 0
+    range_start = 1
+    range_end = 25
     default = 1
 
+    @classmethod
+    def from_text(cls, text: str) -> "CoinsanityChecksBundleSize":
+        # Before 3.1.2 this was a Choice with an "all" option. Keep old yamls
+        # working: "all" now means Coinsanity Checks All Coins, which
+        # generate_early applies when it sees this flag.
+        if text.strip().lower() == "all":
+            opt = cls(cls.default)
+            opt.legacy_all = True
+            return opt
+        return super().from_text(text)
 
-class CoinsanityReceivedBundleSize(Choice):
+
+class CoinsanityChecksAllCoins(Toggle):
     """If Coinsanity is not turned on, this does nothing.
 
-    Choose the amount coins received.
+    Turn this on and each level sends a single coin check, for gathering
+    every coin in it in one go. Coinsanity Checks Bundle Size is ignored."""
+    display_name = "Coinsanity Checks All Coins"
+
+
+class CoinsanityReceivedBundleSize(Range):
+    """If Coinsanity is not turned on, this does nothing.
+
+    How many coins each Coin Bundle item gives you.
 
     This is the setting that decides how many Coin Bundle ITEMS exist: a level
     worth 99 coins sends 99 of them at size 1, but only 20 at size 5. Those items
@@ -283,13 +302,8 @@ class CoinsanityReceivedBundleSize(Choice):
     becomes progression and generation slows to a crawl. 5 or higher is strongly
     recommended with a shop."""
     display_name = "Coinsanity Received Bundle Size"
-    option_1 = 1
-    option_5 = 5
-    option_10 = 10
-    option_15 = 15
-    option_20 = 20
-    option_25 = 25
-    option_50 = 50
+    range_start = 1
+    range_end = 50
     default = 5
 
 
@@ -797,6 +811,34 @@ class LivesCarryMoreWeightSparesDeathLinks(Toggle):
 
 
 # ============================================================
+# DEBUG (3.1.2)
+# ============================================================
+
+class TurnDebugOff(Toggle):
+    """Debug logging is ON by default. Turn this on to switch it off.
+
+    While it's on, ts2.lua writes a plain text file called ts2_debug.txt in the
+    same folder as ts2.lua (normally Archipelago\\data\\lua). It's a running
+    diary of your session: the script and BizHawk versions, connecting to the
+    client, every level you enter and leave, items and traps arriving, death
+    links, deaths, boss health during boss fights, the messages in the
+    on-screen item feed, savestate loads, a short status line every 10 seconds,
+    and any script error.
+
+    If the game ever freezes in the middle of a level, it also notes the freeze
+    and saves a snapshot of the game's memory as ts2_freeze_dump.bin in the same
+    folder.
+
+    None of this leaves your computer unless you send it. It records what the
+    game was doing, plus the item feed messages, which include player names.
+    If something goes wrong, like a crash, please send me ts2_debug.txt (and
+    ts2_freeze_dump.bin if there is one) with your report. It's the best
+    chance I have of finding the cause. Once the log passes 5 MB, it's renamed
+    to ts2_debug.old.txt and a fresh one starts."""
+    display_name = "Turn Debug Off"
+
+
+# ============================================================
 # PER GAME OPTIONS
 # ============================================================
 
@@ -943,6 +985,7 @@ class ToyStory2Options(PerGameCommonOptions):
     movesanity:                         Movesanity
     coinsanity:                         Coinsanity
     coinsanity_checks_bundle_size:      CoinsanityChecksBundleSize
+    coinsanity_checks_all_coins:        CoinsanityChecksAllCoins
     coinsanity_received_bundle_size:    CoinsanityReceivedBundleSize
     coin_total_per_level:               CoinTotalPerLevel
     hamm_checks:                        HammChecks
@@ -988,6 +1031,8 @@ class ToyStory2Options(PerGameCommonOptions):
     rechargeable_battery_capacity:      RechargeableBatteryCapacity
     lives_carry_more_weight:            LivesCarryMoreWeight
     lives_carry_more_weight_spares_death_links: LivesCarryMoreWeightSparesDeathLinks
+    # Debug (3.1.2)
+    turn_debug_off:                     TurnDebugOff
 
 
 # ============================================================
@@ -1032,6 +1077,7 @@ ts2_option_groups = [
     OptionGroup("Coinsanity", [
         Coinsanity,
         CoinsanityChecksBundleSize,
+        CoinsanityChecksAllCoins,
         CoinsanityReceivedBundleSize,
         CoinTotalPerLevel,
         HammChecks,
@@ -1078,5 +1124,8 @@ ts2_option_groups = [
         RechargeableBatteryCapacity,
         LivesCarryMoreWeight,
         LivesCarryMoreWeightSparesDeathLinks,
+    ]),
+    OptionGroup("Debug", [
+        TurnDebugOff,
     ]),
 ]
