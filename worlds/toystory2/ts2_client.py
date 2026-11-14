@@ -581,7 +581,7 @@ LUA_BEACON_BEAT, LUA_BEACON_ERR = 4, 5
 LUA_BEACON_VER                  = 6             # major, minor, patch
 
 # ── environment checks (2.3.0) ──────────────────────────────────────────────
-EXPECTED_LUA_VERSION            = (3, 1, 3)     # must match TS2_VERSION in ts2.lua
+EXPECTED_LUA_VERSION            = (3, 1, 4)     # must match TS2_VERSION in ts2.lua
 MIN_AP_VERSION                  = (0, 6, 4)     # must match archipelago.json
 
 # Disc check. Every address ts2.lua patches is revision-specific, so on the wrong
@@ -1617,9 +1617,20 @@ class ToyStory2Client(BizHawkClient):
                 # checked_locations carry-over above, just with a slower fuse.
                 # Falls back to the old key when the server gives us no seed name,
                 # so nothing in flight loses its wallet.
-                _seed = getattr(ctx, "seed_name", None)
+                # 3.1.4: the seed name comes from slot_data first. ctx.seed_name
+                # is NOT the server's seed: plain Archipelago never sets it (it
+                # is only filled in when a client loads a seed file, which
+                # Universal Tracker may or may not do), so two co-op clients on
+                # different setups built different keys -- each wrote coins the
+                # other never heard about, and nothing despawned across them.
+                # slot_data is identical for everyone on the slot. The other two
+                # are fallbacks for seeds generated before 3.1.2.
+                _seed = (self.slot_data.get("seed_name")
+                         or getattr(ctx, "server_seed_name", None)
+                         or getattr(ctx, "seed_name", None))
                 _base = f"ts2_coins_{args.get('team', 0)}_{args['slot']}"
                 self._coins_key = f"{_base}_{_seed}" if _seed else _base
+                logger.info(f"[TS2] Coin record: {self._coins_key}")
                 # Read the old un-scoped key too, and merge whatever is under it.
                 # Two reasons, and the second is the one that matters: a seed that
                 # was already running before the key changed keeps its coins, AND
@@ -1715,7 +1726,10 @@ class ToyStory2Client(BizHawkClient):
             # despawn and the wallet counter read _coins_collected every tick,
             # so the coin vanishes from our game and our counter goes up too.
             # Our own writes echo back here as well, which is harmless.
-            if args.get("key") and args.get("key") == getattr(self, "_coins_key", None):
+            # The old key too: a co-op partner on an older client may still be
+            # writing there, and this way their pickups still reach us live.
+            if args.get("key") and args.get("key") in (getattr(self, "_coins_key", None),
+                                                      getattr(self, "_coins_key_legacy", None)):
                 added = self._merge_coin_store(args.get("value"))
                 if added:
                     logger.debug(f"[TS2] {added} coin(s) collected on another client merged in.")
@@ -1793,7 +1807,7 @@ class ToyStory2Client(BizHawkClient):
                         if getattr(self, "_coins_key_legacy", None):
                             _keys.append(self._coins_key_legacy)
                         await ctx.send_msgs([{"cmd": "Get", "keys": _keys},
-                                             {"cmd": "SetNotify", "keys": [self._coins_key]}])
+                                             {"cmd": "SetNotify", "keys": _keys}])
                     except Exception:
                         pass
                 self.restored_from_server = True
