@@ -357,6 +357,69 @@ def _cmd_missions(self) -> bool:
     return True
 
 
+def _cmd_hint_rex(self, level: str = "") -> bool:
+    """Rexsanity Hide 'n Seek: where Rex is hiding in a level, e.g.
+    "/hint_rex Construction Yard" (or "/hint_rex CY"). Universal Tracker's
+    /explain names the spot too once you've asked."""
+    from .rex_spots import REX_SPOTS
+    ctx = self.ctx
+    handler = getattr(ctx, "client_handler", None)
+    sd = getattr(handler, "slot_data", None) if handler is not None else None
+    if not isinstance(sd, dict) or not sd or ctx.slot is None:
+        self.output("Connect to the server with Toy Story 2 loaded first.")
+        return False
+    if sd.get("rexsanity", 0) != 2:
+        self.output("Rex isn't hiding in this seed (Rexsanity isn't set to Hide 'n Seek).")
+        return False
+    arg = (level or "").strip()
+    if not arg:
+        self.output("Which level? e.g. /hint_rex Construction Yard. Levels: " + ", ".join(REX_SPOTS))
+        return False
+    from .explain import LEVEL_SHORT
+    lvl = LEVEL_SHORT.get(arg.lower())
+    if lvl is None:
+        from Utils import get_intended_text
+        lvl, usable, response = get_intended_text(arg, list(REX_SPOTS))
+        if not usable:
+            self.output(response)
+            return False
+    try:
+        n = int((sd.get("rex_spots") or {}).get(lvl, 0))
+    except (TypeError, ValueError):
+        n = 0
+    spots = REX_SPOTS.get(lvl, [])
+    if not 0 < n <= len(spots):
+        self.output(f"No hiding spot is recorded for {lvl} in this seed.")
+        return False
+    self.output(f"Rex in {lvl} is hiding in Hiding Spot {n}: {spots[n - 1].area}.")
+    # Remember it for the seed, so Universal Tracker's /explain names the spot
+    # (UT watches this key: found_entrances_datastorage_key in __init__.py).
+    try:
+        from Utils import async_start
+        key = f"ts2_rex_hints_{ctx.team or 0}_{ctx.slot}"
+        async_start(ctx.send_msgs([{"cmd": "Set", "key": key, "default": {}, "want_reply": False,
+                                    "operations": [{"operation": "update", "value": {lvl: n}}]}]))
+    except Exception:
+        pass
+    return True
+
+
+def _cmd_explain(self, location: str = "") -> bool:
+    """What a location needs. Comes with Universal Tracker: install it to use this."""
+    self.output("/explain needs Universal Tracker. Install the Universal Tracker apworld "
+                "and restart the Toy Story 2 client, and /explain will work here "
+                "(it's also in Universal Tracker's own window).")
+    return False
+
+
+try:
+    from MultiServer import mark_raw as _mark_raw
+    _cmd_hint_rex = _mark_raw(_cmd_hint_rex)      # level names have spaces
+    _cmd_explain = _mark_raw(_cmd_explain)
+except Exception:
+    pass
+
+
 def ts2_add_missions_tab(manager) -> None:
     """Give the client window a "Missions" tab (3.0.0) -- but only while the
     connected slot actually has Star Command Missions. Called from the
@@ -596,7 +659,7 @@ LUA_BEACON_BEAT, LUA_BEACON_ERR = 4, 5
 LUA_BEACON_VER                  = 6             # major, minor, patch
 
 # ── environment checks (2.3.0) ──────────────────────────────────────────────
-EXPECTED_LUA_VERSION            = (3, 2, 1)     # must match TS2_VERSION in ts2.lua
+EXPECTED_LUA_VERSION            = (3, 2, 2)     # must match TS2_VERSION in ts2.lua
 MIN_AP_VERSION                  = (0, 6, 4)     # must match archipelago.json
 
 # Disc check. Every address ts2.lua patches is revision-specific, so on the wrong
@@ -1503,6 +1566,13 @@ class ToyStory2Client(BizHawkClient):
                         cmds["coinlog"] = _cmd_coinlog
                     if "missions" not in cmds:
                         cmds["missions"] = _cmd_missions
+                    if "hint_rex" not in cmds:
+                        cmds["hint_rex"] = _cmd_hint_rex
+                    # Without Universal Tracker there is no /explain: say how to
+                    # get it. With UT built in, its own /explain is already in
+                    # the table and is left alone.
+                    if "explain" not in cmds:
+                        cmds["explain"] = _cmd_explain
                 except Exception:
                     pass
                 return True

@@ -653,6 +653,13 @@ class ToyStory2World(World):
     # Without this flag UT requires the player's yaml in the Players folder.
     ut_can_gen_without_yaml: ClassVar[bool] = True
 
+    # Universal Tracker watches this DataStorage key and passes its value to
+    # reconnect_found_entrances (UT's documented hook for "the player did
+    # something the tracker should know about"; we have no deferred entrances).
+    # 3.2.2: the levels the player used /hint_rex on, so /explain can name
+    # Rex's hiding spot there. Formatted by UT with the slot's team and player.
+    found_entrances_datastorage_key: ClassVar[str] = "ts2_rex_hints_{team}_{player}"
+
     # Universal Tracker map page: renders the PopTracker-style visual maps as a
     # second tab alongside UT's in-logic location list. The data under tracker/
     # is generated from the PopTracker pack (same maps, same pin coordinates),
@@ -1271,6 +1278,13 @@ class ToyStory2World(World):
                 # replaces them -- the shop is the same coins asked for six
                 # times over, at prices the seed chose.
                 if loc_name in HAMM_LOCATIONS and not self._is_hamm_vanilla():
+                    continue
+                # The goal event (no ID) is placed by hand below, with its
+                # Victory item. 3.2.2: creating it here too put two locations of
+                # that name in the region -- Archipelago asserts against that,
+                # so generating from source crashed (release builds strip the
+                # assert, which is why it went unnoticed).
+                if loc_data.code is None:
                     continue
 
                 loc = ToyStory2Location(self.player, loc_name, loc_data.code, region)
@@ -2026,6 +2040,25 @@ class ToyStory2World(World):
         return mapping
 
     # ── UNIVERSAL TRACKER SUPPORT ─────────────────────────────
+    def explain_rule(self, target_name: str, state):
+        """Universal Tracker's /explain (3.2.2): the location's logic, base and
+        the skip tiers this seed allows, each requirement green or red. Returns
+        None for anything that isn't one of this seed's locations, so UT's own
+        answer is used for regions and entrances. See explain.py."""
+        from .explain import explain_rule
+        try:
+            return explain_rule(self, target_name, state)
+        except Exception:
+            import logging
+            logging.getLogger("Client").exception("[TS2] /explain failed")
+            return None
+
+    def reconnect_found_entrances(self, found_key: str, data_storage_value) -> None:
+        """Universal Tracker, from found_entrances_datastorage_key: the levels
+        /hint_rex has been used on (3.2.2)."""
+        from .explain import set_rex_hints
+        set_rex_hints(self, data_storage_value)
+
     @staticmethod
     def interpret_slot_data(slot_data: dict) -> dict:
         """Universal Tracker hook. Returning the slot_data (truthy) tells UT to
