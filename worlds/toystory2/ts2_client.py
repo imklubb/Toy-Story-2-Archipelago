@@ -450,7 +450,22 @@ def _cmd_speedup(self, state: str = "") -> bool:
     return True
 # 0x1FEC20 quick loads, 0x1FEC21 feature flags, 0x1FEC22-23 missions, 0x1FEC24 level live,
 # 0x1FEC25-26 challenge, 0x1FEC27 debug log, 0x1FEC28-2B spin meter mirror (lua only).
-# free: 0x1FEC2C - 0x1FEC3F
+# 3.2.0: 0x1FEC2C remembered shortcuts, 0x1FEC2D-31 sound traps / Eject Buzz /
+# Buzz Quip queues. free: 0x1FEC32 - 0x1FEC3F. The Lua's own scratch: music
+# redirect 0x1FEC80 - 0x1FECCB, Rex stubs 0x1FECD0 - 0x1FED1F, sound scripts
+# 0x1FED40 - 0x1FED7F (0x1FEC40 - 0x1FEC65 is the Potato Head reward buffer).
+SHORTCUT_ADDR                   = (0x1FEC2C, 1, "MainRAM")   # both ways: bit per shortcut
+SHARED_TRAP_EJECT_BUZZ          = (0x1FEC2D, 1, "MainRAM")
+SHARED_TRAP_NO_TIME_TO_LOSE     = (0x1FEC2E, 1, "MainRAM")
+SHARED_TRAP_WHOA                = (0x1FEC2F, 1, "MainRAM")
+SHARED_TRAP_HEARING_VOICES      = (0x1FEC30, 1, "MainRAM")
+SHARED_FILLER_BUZZ_QUIP         = (0x1FEC31, 1, "MainRAM")
+# 0x1FE954-5D: Rex Hide 'n Seek, the hiding spot per level (COIN_DESC_LEVEL_ORDER),
+# 0xE0 | spot (1-5), 0 = Rex at his own spot. 0x1FE95E: more feature flags,
+# 0x50 | bit0 Remembered Shortcuts.
+REX_SPOT_BASE                   = 0x1FE954
+FEATURE2_ADDR                   = (0x1FE95E, 1, "MainRAM")
+FEATURE2_TAG                    = 0x50
 # The item name gets a whole 36-column line to itself, so a recipient's name has
 # to be capped or a long one would eat the item it is attached to. Eight
 # characters is enough to tell WHO it is for, which is all that line needs to do
@@ -581,7 +596,7 @@ LUA_BEACON_BEAT, LUA_BEACON_ERR = 4, 5
 LUA_BEACON_VER                  = 6             # major, minor, patch
 
 # ── environment checks (2.3.0) ──────────────────────────────────────────────
-EXPECTED_LUA_VERSION            = (3, 1, 4)     # must match TS2_VERSION in ts2.lua
+EXPECTED_LUA_VERSION            = (3, 2, 1)     # must match TS2_VERSION in ts2.lua
 MIN_AP_VERSION                  = (0, 6, 4)     # must match archipelago.json
 
 # Disc check. Every address ts2.lua patches is revision-specific, so on the wrong
@@ -875,6 +890,10 @@ TRAP_ITEM_TO_ADDR = {
     "Cutscene Trap":            SHARED_TRAP_CUTSCENE,
     "Damage Buzz Trap":         SHARED_TRAP_DAMAGE_BUZZ,
     "Dizzy Buzz":               SHARED_TRAP_DIZZY_BUZZ,
+    "Eject Buzz Trap":          SHARED_TRAP_EJECT_BUZZ,
+    "No Time to Lose Trap":     SHARED_TRAP_NO_TIME_TO_LOSE,
+    "WHOA! Trap":               SHARED_TRAP_WHOA,
+    "Buzz Is Hearing Voices Trap": SHARED_TRAP_HEARING_VOICES,
 }
 
 # Coin bundle item -> shared address
@@ -1553,6 +1572,9 @@ class ToyStory2Client(BizHawkClient):
             self._last_seen_level = -1
             self._level_stable_ticks = 0
             self._last_pub_tab = None
+            # Remembered Shortcuts (3.2.0): re-read the seed's record per connect.
+            self._sc_key = None
+            self._sc_saved = None
             self._coin_level_cur = -1
             # A reconnect re-hints on the next talk. AP treats a hint for an
             # already-hinted location as a no-op, so this costs nothing beyond
@@ -1697,6 +1719,16 @@ class ToyStory2Client(BizHawkClient):
             # server with a KeyError, because IDs not placed in this generation
             # aren't valid to scout.
 
+        elif cmd == "Retrieved" and getattr(self, "_sc_key", None) \
+                and isinstance(args.get("keys"), dict) and self._sc_key in args["keys"]:
+            # 3.2.0 Remembered Shortcuts: the stored mask (None = nothing yet).
+            try:
+                self._sc_saved = int(args["keys"].get(self._sc_key) or 0) & 0x7F
+            except Exception:
+                self._sc_saved = 0
+            # The same reply can carry the coin keys too: fall through to them.
+            self._sc_retrieved_coins(args)
+
         elif cmd == "Retrieved":
             # Reply to our connect-time coin Get. The server returns every key we
             # asked for (value None if never set), so this always fires once and
@@ -1719,6 +1751,13 @@ class ToyStory2Client(BizHawkClient):
                 self._coins_loaded = True
                 logger.info("[TS2] Coin persistence loaded from server.")
 
+        elif cmd == "SetReply" and args.get("key") and args.get("key") == getattr(self, "_sc_key", None):
+            # A shortcut opened on another client of this slot (co-op).
+            try:
+                self._sc_saved = (self._sc_saved or 0) | (int(args.get("value") or 0) & 0x7F)
+            except Exception:
+                pass
+
         elif cmd == "SetReply":
             # Co-op (3.1.0): two players on ONE slot share this key. We
             # SetNotify it on connect, so every coin the other player picks up
@@ -1733,6 +1772,58 @@ class ToyStory2Client(BizHawkClient):
                 added = self._merge_coin_store(args.get("value"))
                 if added:
                     logger.debug(f"[TS2] {added} coin(s) collected on another client merged in.")
+
+    def _sc_retrieved_coins(self, args: dict) -> None:
+        """The coin half of a Retrieved reply that also answered the shortcut key
+        (they are asked for separately, so normally this finds nothing)."""
+        got = args.get("keys")
+        answered = False
+        for key in [k for k in (getattr(self, "_coins_key", None),
+                                getattr(self, "_coins_key_legacy", None)) if k]:
+            if isinstance(got, dict) and key in got:
+                self._merge_coin_store(got.get(key))
+                answered = True
+        if answered:
+            self._coins_loaded = True
+
+    async def _process_shortcuts(self, ctx: "BizHawkClientContext") -> None:
+        """3.2.0 Remembered Shortcuts. The Lua ORs a bit into SHORTCUT_ADDR when
+        a shortcut is opened in the game; the client keeps the union for the
+        whole seed in DataStorage (scoped by seed, like the coin record) and
+        writes it back, so a shortcut stays open on any computer, after a
+        BizHawk restart, and for a co-op partner.
+          bit0 Andy's Neighborhood rope, bit1-3 Construction Yard switches 1-3,
+          bit4-6 Elevator Hop halfway switch / top switch / elevator power."""
+        if not self.slot_data.get("remembered_shortcuts", 0):
+            return
+        if not getattr(self, "_sc_key", None):
+            seed = (self.slot_data.get("seed_name") or getattr(ctx, "server_seed_name", None)
+                    or getattr(ctx, "seed_name", None) or "")
+            self._sc_key = f"ts2_shortcuts_{ctx.team or 0}_{ctx.slot}" + (f"_{seed}" if seed else "")
+            self._sc_saved = None
+            try:
+                await ctx.send_msgs([{"cmd": "Get", "keys": [self._sc_key]},
+                                     {"cmd": "SetNotify", "keys": [self._sc_key]}])
+            except Exception:
+                self._sc_key = None
+            return
+        if self._sc_saved is None:
+            return                          # wait for the server's answer
+        try:
+            b = (await read(ctx.bizhawk_ctx, [SHORTCUT_ADDR]))[0][0] & 0x7F
+        except Exception:
+            return
+        union = b | self._sc_saved
+        if union != self._sc_saved:
+            self._sc_saved = union
+            try:
+                await ctx.send_msgs([{"cmd": "Set", "key": self._sc_key, "default": 0,
+                                      "want_reply": False,
+                                      "operations": [{"operation": "or", "value": union}]}])
+            except Exception:
+                pass
+        if b != union:
+            await write(ctx.bizhawk_ctx, [(SHORTCUT_ADDR[0], [union], "MainRAM")])
 
     def _merge_coin_store(self, val) -> int:
         """Union a stored coin set into _coins_collected; returns how many new.
@@ -1825,6 +1916,9 @@ class ToyStory2Client(BizHawkClient):
             # Publish the current tracker tab (autotab) every tick, independent of
             # checks, so the PopTracker pack switches tabs even on a fresh seed.
             await self._publish_autotab(ctx)
+
+            # Remembered Shortcuts (3.2.0).
+            await self._process_shortcuts(ctx)
 
             # Publish the current level's despawn masks (derived from the server's
             # checked_locations) to the one-direction despawn-seed bytes. Done every
@@ -2178,6 +2272,19 @@ class ToyStory2Client(BizHawkClient):
             except Exception:
                 totals.append(0)
         writes.append((COIN_TOTAL_BASE, totals, "MainRAM"))
+        # 3.2.0: Rex Hide 'n Seek spots (all zero for any other seed, so a
+        # previous seed's spots can't linger) and the second feature byte.
+        spots_sd = sd.get("rex_spots") or {}
+        spots = []
+        for lvl in COIN_DESC_LEVEL_ORDER:
+            try:
+                n = int(spots_sd.get(lvl, 0)) if sd.get("rexsanity", 0) == 2 else 0
+            except Exception:
+                n = 0
+            spots.append((0xE0 | n) if 1 <= n <= 5 else 0)
+        writes.append((REX_SPOT_BASE, spots, "MainRAM"))
+        writes.append((FEATURE2_ADDR[0],
+                       [FEATURE2_TAG | (1 if sd.get("remembered_shortcuts", 0) else 0)], "MainRAM"))
         # Clear the name buffer's level tag ONCE per connection, so a previous
         # seed's names cannot be read as this one's.
         #
@@ -2306,6 +2413,9 @@ class ToyStory2Client(BizHawkClient):
                 queue_targets[a] = queue_targets.get(a, 0) + 1
             elif item_name == "Invincible Buzz":
                 a = SHARED_FILLER_INVINCIBLE_BUZZ[0]
+                queue_targets[a] = queue_targets.get(a, 0) + 1
+            elif item_name == "Buzz Quip":
+                a = SHARED_FILLER_BUZZ_QUIP[0]
                 queue_targets[a] = queue_targets.get(a, 0) + 1
 
         # One-time seed on (re)connect: if the player is resyncing into a game
@@ -3527,6 +3637,45 @@ class ToyStory2Client(BizHawkClient):
     def _toy_hint_on(self) -> bool:
         return bool(self.slot_data.get("missing_toy_reward_hint", 0))
 
+    def _mission_for(self, category: str, check: str):
+        """This seed's Star Command Mission on `check`, or None (3.2.0)."""
+        for m in self._missions():
+            if m.category == category and m.check == check and not m.shop:
+                return m
+        return None
+
+    def _reward_label(self, ctx, loc_id: int, exact: bool, mission) -> str:
+        """The "owner|item" a reward offer shows, with "|M" on the end when the
+        check is also a Star Command Mission: the character then offers the
+        item AND a Mission Star (3.2.0). The item is trimmed two columns more to
+        make room, so the buffer never overflows."""
+        label = self._shop_item_label(ctx, loc_id, exact=exact) or ""
+        if not label or mission is None:
+            return label
+        if "|" in label:
+            who, name = label.split("|", 1)
+            name = self._shop_trim(name, max(4, SHOP_NAME_W - len(who) - 3))
+            return f"{who}|{name}|M"
+        return f"{self._shop_trim(label, SHOP_NAME_W - 2)}|M"
+
+    async def _hint_reward(self, ctx, loc_id, mission) -> bool:
+        """Hint a reward offer: the check, and its Mission Star location if it
+        has one, the way Hamm's shop hints a Mission Star slot. False on error."""
+        ids = []
+        if loc_id is not None and loc_id not in ctx.checked_locations:
+            ids.append(loc_id)
+        if mission is not None:
+            mid = self._location_map(ctx).get(mission.location)
+            if mid is not None and mid not in ctx.checked_locations:
+                ids.append(mid)
+        if not ids:
+            return True
+        try:
+            await ctx.send_msgs([{"cmd": "LocationScouts", "locations": ids, "create_as_hint": 2}])
+        except Exception:
+            return False
+        return True
+
     async def _process_toy_reward(self, ctx, level_id: int) -> None:
         """Tell the Lua what the five missing toys are worth, and hint it if asked.
 
@@ -3544,7 +3693,8 @@ class ToyStory2Client(BizHawkClient):
         loc_id = self._location_map(ctx).get(f"{level_name} - Missing Toys Token")
         if loc_id is None:
             return
-        label = self._shop_item_label(ctx, loc_id, exact=self._toy_hint_on()) or ""
+        label = self._reward_label(ctx, loc_id, self._toy_hint_on(),
+                                   self._mission_for("missing_toys", f"{level_name} - Missing Toys Token"))
         buf = [ord(c) & 0x7F for c in label[:SHOP_NAME_W]]
         buf += [0] * (SHOP_NAME_W - len(buf))
         stamp = (level_id, tuple(buf))
@@ -3574,12 +3724,10 @@ class ToyStory2Client(BizHawkClient):
         hint_name = TOKEN_LEVEL_NAME_BY_LEVEL.get(seen)
         hid = (self._location_map(ctx).get(f"{hint_name} - Missing Toys Token")
                if hint_name else None)
-        if hid is None or hid in ctx.checked_locations:
+        if hid is None:
             return
-        try:
-            await ctx.send_msgs([{"cmd": "LocationScouts",
-                                  "locations": [hid], "create_as_hint": 2}])
-        except Exception:
+        mission = self._mission_for("missing_toys", f"{hint_name} - Missing Toys Token")
+        if not await self._hint_reward(ctx, hid, mission):
             self._toy_hinted.discard(seen)
 
     def _potato_hint_on(self) -> bool:
@@ -3595,7 +3743,8 @@ class ToyStory2Client(BizHawkClient):
         loc_id = self._location_map(ctx).get(loc_name)
         if loc_id is None:
             return
-        label = self._shop_item_label(ctx, loc_id, exact=self._potato_hint_on()) or ""
+        label = self._reward_label(ctx, loc_id, self._potato_hint_on(),
+                                   self._mission_for("potato_head", loc_name))
         buf = [ord(c) & 0x7F for c in label[:SHOP_NAME_W]]
         buf += [0] * (SHOP_NAME_W - len(buf))
         stamp = (level_id, tuple(buf))
@@ -3619,12 +3768,10 @@ class ToyStory2Client(BizHawkClient):
             return
         self._potato_hinted.add(seen)
         hid = self._location_map(ctx).get(POTATO_LOC_BY_LEVEL.get(seen, ""))
-        if hid is None or hid in ctx.checked_locations:
+        if hid is None:
             return
-        try:
-            await ctx.send_msgs([{"cmd": "LocationScouts",
-                                  "locations": [hid], "create_as_hint": 2}])
-        except Exception:
+        mission = self._mission_for("potato_head", POTATO_LOC_BY_LEVEL.get(seen, ""))
+        if not await self._hint_reward(ctx, hid, mission):
             self._potato_hinted.discard(seen)
 
     async def _process_shop(self, ctx: "BizHawkClientContext", level_id: int) -> None:

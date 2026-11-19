@@ -488,9 +488,28 @@ class GreenLaserSanity(Toggle):
     display_name = "Green Laser Sanity"
 
 
-class Rexsanity(Toggle):
-    """Hey Buzz! Need a hint? Talking to Rex now gives checks!"""
+class Rexsanity(Choice):
+    """Hey Buzz! Need a hint? Talking to Rex now gives checks!
+
+    Off: Rex isn't a check.
+    On: talking to Rex in each level is a check, and he's where he always is.
+    Hide 'n Seek: Rex is still one check per level, but he's hiding! In every
+    level he's moved to one of five hiding spots, picked at random for your
+    seed, and he never stands in his usual place. His yell is muted, so he
+    won't give himself away. The spot's own requirements are what the logic
+    uses, and the PopTracker pack and the tracker map show his pin off to the
+    side of the map instead of where he is: you have to go find him.
+
+    Hide 'n Seek is meant for players who already know the game fairly well.
+    Some of the spots are tucked away in corners of the levels you may never
+    have looked at."""
     display_name = "Rexsanity"
+    option_off = 0
+    option_on = 1
+    option_hide_n_seek = 2
+    alias_false = 0
+    alias_true = 1
+    default = 0
 
 
 class HintBlockSanity(Toggle):
@@ -594,6 +613,28 @@ class DizzyBuzzTrapWeight(TrapWeight):
     display_name = "Dizzy Buzz Trap Weight"
 
 
+class EjectBuzzTrapWeight(TrapWeight):
+    """Buzz flies out of the level, just like he does after a token. Never
+    happens in a boss fight: it does nothing there."""
+    display_name = "Eject Buzz Trap Weight"
+
+
+class NoTimeToLoseTrapWeight(TrapWeight):
+    """Buzz really wants you to know there's no time to lose. For ten
+    seconds. Only in levels where Buzz has that line."""
+    display_name = "No Time to Lose Trap Weight"
+
+
+class WhoaTrapWeight(TrapWeight):
+    """WHOA! WHOA! WHOA! Ten seconds of Buzz falling, without the falling."""
+    display_name = "WHOA! Trap Weight"
+
+
+class BuzzIsHearingVoicesTrapWeight(TrapWeight):
+    """Everyone in the level talks at once, for ten seconds."""
+    display_name = "Buzz Is Hearing Voices Trap Weight"
+
+
 class FillerWeight(Choice):
     """Base class for filler weights. Set to 'off' to never see this filler. If
     EVERY filler (including Determination to Save Woody) is set to 'off',
@@ -622,6 +663,13 @@ class InvincibleBuzzFillerWeight(FillerWeight):
     """How often Invincible Buzz appears among the filler items.
     Grants Buzz 15 seconds of invincibility. Can't touch this!"""
     display_name = "Invincible Buzz Filler Weight"
+    default = 1  # Low
+
+
+class BuzzQuipFillerWeight(FillerWeight):
+    """How often Buzz Quip appears among the filler items. Buzz says one of
+    his lines. That's it."""
+    display_name = "Buzz Quip Filler Weight"
     default = 1  # Low
 
 
@@ -669,6 +717,18 @@ class QuickLoads(DefaultOnToggle):
     the Toy Story 2 Client ("/speedup on" or "/speedup off" also work). The
     client says which state it is in each time."""
     display_name = "Quick Loads"
+
+
+class RememberedShortcuts(DefaultOnToggle):
+    """Shortcuts you open stay open. Once you've hit them, these are already
+    done the next time you enter the level:
+
+    Andy's Neighborhood: the rope.
+    Construction Yard: the three elevator switches.
+    Elevator Hop: the halfway switch, the top switch, and the elevator power.
+
+    They're remembered for the whole seed, on any computer you play it on."""
+    display_name = "Remembered Shortcuts"
 
 
 class DisableFallingAnimation(Toggle):
@@ -728,8 +788,9 @@ class OnScreenItemFeed(Choice):
 # ============================================================
 
 class MusicRandomizerMode(Choice):
-    """Normal: Randomizes the game's music one to one! Note, minigame,
-    miniboss, title screen, and map aren't randomized.
+    """Normal: Randomizes the game's music one to one! That includes the
+    minigame and miniboss songs and the level select music. The title screen
+    isn't randomized.
     Chaos: You never know what you're going to get! You could be listening
     to the Game Over music on loop for all I know!
     Oops All Bangers: What's your favorite song? What if you heard that for
@@ -1038,15 +1099,21 @@ class ToyStory2Options(PerGameCommonOptions):
     freeze_buzz_trap_weight:            FreezeBuzzTrapWeight
     invincible_enemies_trap_weight:     InvincibleEnemiesTrapWeight
     dizzy_buzz_trap_weight:             DizzyBuzzTrapWeight
+    eject_buzz_trap_weight:             EjectBuzzTrapWeight
+    no_time_to_lose_trap_weight:        NoTimeToLoseTrapWeight
+    whoa_trap_weight:                   WhoaTrapWeight
+    buzz_is_hearing_voices_trap_weight: BuzzIsHearingVoicesTrapWeight
     one_life_filler_weight:             OneLifeFillerWeight
     extra_battery_filler_weight:        ExtraBatteryFillerWeight
     invincible_buzz_filler_weight:      InvincibleBuzzFillerWeight
+    buzz_quip_filler_weight:            BuzzQuipFillerWeight
     determination_filler_weight:        DeterminationFillerWeight
     local_filler:                       LocalFiller
     # QOL
     skip_cutscenes:                     SkipCutscenes
     quick_loads:                        QuickLoads
     disc_launcher_fill_pockets:         DiscLauncherFillPockets
+    remembered_shortcuts:               RememberedShortcuts
     on_screen_item_feed:                OnScreenItemFeed
     disable_falling_animation:          DisableFallingAnimation
     start_every_level_with_full_health: StartEveryLevelWithFullHealth
@@ -1128,11 +1195,16 @@ ts2_option_groups = [
         FreezeBuzzTrapWeight,
         InvincibleEnemiesTrapWeight,
         DizzyBuzzTrapWeight,
+        EjectBuzzTrapWeight,
+        NoTimeToLoseTrapWeight,
+        WhoaTrapWeight,
+        BuzzIsHearingVoicesTrapWeight,
     ]),
     OptionGroup("Filler", [
         OneLifeFillerWeight,
         ExtraBatteryFillerWeight,
         InvincibleBuzzFillerWeight,
+        BuzzQuipFillerWeight,
         DeterminationFillerWeight,
         LocalFiller,
     ]),
@@ -1141,6 +1213,7 @@ ts2_option_groups = [
         QuickLoads,
         DisableFallingAnimation,
         DiscLauncherFillPockets,
+        RememberedShortcuts,
         StartEveryLevelWithFullHealth,
         NeverGameOver,
         EasierBatteryPlacement,

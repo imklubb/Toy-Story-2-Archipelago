@@ -21,6 +21,7 @@ from .locations import (
 )
 from .logic_data import COIN_DATA
 from .rules import set_rules, can_access_level, gadgets_not_needed
+from .rex_spots import REX_SPOTS, spot_location_key
 from .missions import (
     CATEGORIES, CATEGORY_BY_KEY, ALL_MISSION_LOCATIONS, MISSION_STAR, Mission,
     category_levels, underlying_name, mission_location_name, mission_location_id,
@@ -608,6 +609,23 @@ _UT_TAB_TO_MAP = {
 }
 
 
+_UT_LOCATION_FILES = [f"locations/{m}.json" for m in (
+    "andys_house", "andys_neighborhood", "construction_yard", "alleys_and_gullies",
+    "als_toy_barn", "als_space_land", "elevator_hop", "als_penthouse",
+    "airport_infiltration", "tarmac_trouble", "bosses", "level_select")]
+
+
+def _ut_use_rex_hide_maps(on: bool) -> None:
+    """Point UT's map page at the Rex Hide 'n Seek data set (maps with Rex
+    peeking from a corner, his pin moved next to him) or back at the normal
+    one. Same map names and order either way, so auto-tab is unaffected."""
+    tw = ToyStory2World.tracker_world
+    tw["map_page_maps"] = "maps_rexhide.json" if on else "maps.json"
+    tw["map_page_locations"] = [
+        (f.replace("locations/", "locations_rexhide/") if on and "bosses" not in f else f)
+        for f in _UT_LOCATION_FILES]
+
+
 def map_page_index(tab: str) -> int:
     """Auto-tab: current level name -> index of that map in tracker/maps.json."""
     slug = _UT_TAB_TO_MAP.get(tab, "level_select")
@@ -653,20 +671,8 @@ class ToyStory2World(World):
     tracker_world: ClassVar = {
         "map_page_folder": "tracker",
         "map_page_maps": "maps.json",
-        "map_page_locations": [
-            "locations/andys_house.json",
-            "locations/andys_neighborhood.json",
-            "locations/construction_yard.json",
-            "locations/alleys_and_gullies.json",
-            "locations/als_toy_barn.json",
-            "locations/als_space_land.json",
-            "locations/elevator_hop.json",
-            "locations/als_penthouse.json",
-            "locations/airport_infiltration.json",
-            "locations/tarmac_trouble.json",
-            "locations/bosses.json",
-            "locations/level_select.json",
-        ],
+        # Swapped for the Hide 'n Seek set per connection: _ut_use_rex_hide_maps.
+        "map_page_locations": list(_UT_LOCATION_FILES),
         "map_page_setting_key": "ts2_current_level_{player}",
         "map_page_index": map_page_index,
     }
@@ -765,9 +771,15 @@ class ToyStory2World(World):
         data = ITEM_TABLE[name]
         cls = data.classification
         if name in SKIP_DEMOTION_CANDIDATES and name in gadgets_not_needed(
-                self.options.skips.value, SKIP_DEMOTION_CANDIDATES):
+                self.options.skips.value, SKIP_DEMOTION_CANDIDATES, self._rex_spot_keys()):
             cls = ItemClassification.useful
         return ToyStory2Item(name, cls, data.code, self.player)
+
+    def _rex_spot_keys(self) -> tuple:
+        """Rex Hide 'n Seek: the rules keys of the spots this seed uses (their
+        routes must keep any gadget they need as progression). () otherwise."""
+        spots = getattr(self, "_rex_spots", None) or {}
+        return tuple(sorted(spot_location_key(lvl, n) for lvl, n in spots.items()))
 
     def create_event(self, name: str) -> ToyStory2Item:
         """Create a non-networked event item (no code)."""
@@ -1024,6 +1036,10 @@ class ToyStory2World(World):
             "Freeze Buzz Trap":         self.options.freeze_buzz_trap_weight.value,
             "Invincible Enemies Trap":  self.options.invincible_enemies_trap_weight.value,
             "Dizzy Buzz":               self.options.dizzy_buzz_trap_weight.value,
+            "Eject Buzz Trap":          self.options.eject_buzz_trap_weight.value,
+            "No Time to Lose Trap":     self.options.no_time_to_lose_trap_weight.value,
+            "WHOA! Trap":               self.options.whoa_trap_weight.value,
+            "Buzz Is Hearing Voices Trap": self.options.buzz_is_hearing_voices_trap_weight.value,
         }
         for trap_name, weight in weights.items():
             traps.extend([trap_name] * TRAP_WEIGHT_VALUES[weight])
@@ -1037,6 +1053,7 @@ class ToyStory2World(World):
             "Extra Battery": self.options.extra_battery_filler_weight.value,
             "Invincible Buzz": self.options.invincible_buzz_filler_weight.value,
             "Determination to Save Woody": self.options.determination_filler_weight.value,
+            "Buzz Quip":     self.options.buzz_quip_filler_weight.value,
         }
         for name, weight in weights.items():
             filler.extend([name] * TRAP_WEIGHT_VALUES[weight])
@@ -1164,6 +1181,12 @@ class ToyStory2World(World):
             if (options.starting_levels.value == 1 and options.movesanity.value in (1, 2)
                     and len(pool) > 1):
                 pool = [l for l in pool if l != "Airport Infiltration"]
+            # 3.2.0, the same for Rex Hide 'n Seek: Alleys and Gullies has no
+            # hiding spot that needs nothing, and with traversal moves shuffled
+            # its Rex was its only check reachable with nothing.
+            if (options.starting_levels.value == 1 and options.rexsanity.value == 2
+                    and options.movesanity.value in (1, 3) and len(pool) > 1):
+                pool = [l for l in pool if l != "Alleys and Gullies"]
             starting = min(options.starting_levels.value, len(pool))
 
             # Universal Tracker re-generates the world to derive logic, but it
@@ -1184,6 +1207,30 @@ class ToyStory2World(World):
                 self._starting_levels = self.multiworld.random.sample(pool, starting)
         else:
             self._starting_levels = ["Andy's House", "Andy's Neighborhood"]
+
+        # ── REXSANITY: HIDE 'N SEEK (3.2.0) ───────────────────
+        # One of five hiding spots per level, never the default one. Universal
+        # Tracker restores the real seed's spots from slot_data instead of
+        # rolling its own. Rolled last so it doesn't shift any earlier roll.
+        #
+        # With moves shuffled, the starting level's Rex was often the only
+        # check reachable with nothing (his default spot needs nothing in most
+        # levels). So in each starting level he only hides in a spot that
+        # needs nothing either, where the level has one -- otherwise a solo
+        # seed could have no first check at all.
+        self._rex_spots: Dict[str, int] = {}
+        if options.rexsanity.value == 2:
+            restored = _ut_sd.get("rex_spots") if isinstance(_ut_sd, dict) else None
+            first = set(self._starting_levels[:1] if not self._is_open_mode()
+                        else self._starting_levels) if options.movesanity.value else set()
+            for lvl in COIN_LEVELS:
+                n = restored.get(lvl) if isinstance(restored, dict) else None
+                if not (isinstance(n, int) and 1 <= n <= len(REX_SPOTS[lvl])):
+                    spots = REX_SPOTS[lvl]
+                    free = [sp.n for sp in spots if sp.logic in ("", "(always)")]
+                    pick = free if (lvl in first and free) else [sp.n for sp in spots]
+                    n = self.random.choice(pick)
+                self._rex_spots[lvl] = n
 
     # ── CREATE REGIONS ────────────────────────────────────────
 
@@ -1880,11 +1927,15 @@ class ToyStory2World(World):
             "batterysanity":                    options.batterysanity.value,
             "green_laser_sanity":               options.green_laser_sanity.value,
             "rexsanity":                        options.rexsanity.value,
+            # Hide 'n Seek (rexsanity 2): which of the level's five hiding spots
+            # Rex is in, {level: 1-5}. {} otherwise.
+            "rex_spots":                        dict(getattr(self, "_rex_spots", {}) or {}),
             "hint_block_sanity":                options.hint_block_sanity.value,
             # QOL
             "skip_cutscenes":                   options.skip_cutscenes.value,
             "quick_loads":                      options.quick_loads.value,
             "disc_launcher_fill_pockets":       options.disc_launcher_fill_pockets.value,
+            "remembered_shortcuts":             options.remembered_shortcuts.value,
             "on_screen_item_feed":              options.on_screen_item_feed.value,
             "disable_falling_animation":        options.disable_falling_animation.value,
             "start_every_level_with_full_health": options.start_every_level_with_full_health.value,
@@ -1981,7 +2032,13 @@ class ToyStory2World(World):
         re-generate this world and hands the data back via re_gen_passthrough, so
         generate_early can restore the ACTUAL starting levels / options from the
         real seed instead of re-rolling them. Without this, UT re-rolls random
-        starting levels and mis-reports which levels are accessible."""
+        starting levels and mis-reports which levels are accessible.
+
+        3.2.0: also picks the map set for UT's map page. UT builds the page
+        from the class's tracker_world AFTER calling this, once per connection,
+        so pointing it at the Hide 'n Seek maps here (and back again for any
+        other seed) is enough."""
+        _ut_use_rex_hide_maps(isinstance(slot_data, dict) and slot_data.get("rexsanity") == 2)
         return slot_data
 
 

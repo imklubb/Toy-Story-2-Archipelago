@@ -106,12 +106,17 @@ ITEM_TABLE: Dict[str, TS2ItemData] = {
     "Invincible Enemies Trap":      TS2ItemData(BASE_ID + 59, trap),
     "Narrow Vision Trap":           TS2ItemData(BASE_ID + 60, trap),
     "Dizzy Buzz":                   TS2ItemData(BASE_ID + 85, trap),
+    "Eject Buzz Trap":              TS2ItemData(BASE_ID + 88, trap),
+    "No Time to Lose Trap":         TS2ItemData(BASE_ID + 89, trap),
+    "WHOA! Trap":                   TS2ItemData(BASE_ID + 90, trap),
+    "Buzz Is Hearing Voices Trap":  TS2ItemData(BASE_ID + 91, trap),
 
     # -- FILLER --
     "1 Life":                   TS2ItemData(BASE_ID + 61, filler),
     "Extra Battery":            TS2ItemData(BASE_ID + 62, filler),
     "Invincible Buzz":          TS2ItemData(BASE_ID + 73, filler),
     "Determination to Save Woody": TS2ItemData(BASE_ID + 84, filler),
+    "Buzz Quip":                TS2ItemData(BASE_ID + 92, filler),
 
     # -- MISSING TOYS (per coin level; progression class) --
     "Sheep":            TS2ItemData(BASE_ID + 63, prog),
@@ -237,10 +242,13 @@ COIN_BUNDLE_ITEMS = {
 TRAP_ITEMS = {
     "Freeze Buzz Trap", "Damage Buzz Trap", "Cutscene Trap",
     "Invincible Enemies Trap", "Narrow Vision Trap", "Dizzy Buzz",
+    "Eject Buzz Trap", "No Time to Lose Trap", "WHOA! Trap",
+    "Buzz Is Hearing Voices Trap",
 }
 
 FILLER_ITEMS = {
     "1 Life", "Extra Battery", "Invincible Buzz", "Determination to Save Woody",
+    "Buzz Quip",
 }
 
 # Missing toy items: item name -> level id. Each is Progressive with 5 copies in

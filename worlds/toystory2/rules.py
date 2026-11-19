@@ -3,6 +3,7 @@ import re
 from BaseClasses import CollectionState
 from .logic_data import ALL_LOCATIONS, COIN_DATA, LOC_BY_NAME, Loc
 from .items import TOY_BUNDLE_NAME
+from .rex_spots import REX_SPOTS, spot_location_key
 
 if TYPE_CHECKING:
     from . import ToyStory2World
@@ -521,6 +522,25 @@ for _pn, _bn in PLANE_BOX_OF.items():
     _COMPILED[_pn] = (_p[0], _either(_p[1], _b[1]), _either(_p[2], _b[2]),
                       _either(_p[3], _b[3]), _either(_p[4], _b[4]), _p[5])
 
+# REX HIDE 'N SEEK (3.2.0): each level's five hiding spots are compiled under
+# their own keys ("<Level> - Talk to Rex - Hiding Spot N"). They are NOT
+# locations -- the level's one "Talk to Rex" check takes the rule of the spot
+# the seed picked (set_rules) -- so the gadget-demotion table below leaves
+# them out unless the seed is using them.
+REX_SPOT_KEYS = set()
+for _lvl, _spots in REX_SPOTS.items():
+    for _sp in _spots:
+        _k = spot_location_key(_lvl, _sp.n)
+        REX_SPOT_KEYS.add(_k)
+        _COMPILED[_k] = (
+            _lvl,
+            _parse(_sp.logic),
+            _parse(_sp.easy) if _sp.easy else None,
+            _parse(_sp.hard) if _sp.hard else None,
+            _parse(_sp.insane) if _sp.insane else None,
+            "",
+        )
+
 # ============================================================
 # GADGETS THE LOGIC NEVER NEEDS AT THIS SKIP LEVEL  (2.3.2)
 # ============================================================
@@ -581,27 +601,31 @@ def _alternatives(ast, level):
 
 _ROUTES_CACHE = {}
 
-def _routes_by_location(skips: int):
-    if skips not in _ROUTES_CACHE:
+def _routes_by_location(skips: int, extra=()):
+    key = (skips, tuple(extra))
+    if key not in _ROUTES_CACHE:
         table = []
         for name, (lvl, la, ea, ha, ia, _misc) in _COMPILED.items():
+            if name in REX_SPOT_KEYS and name not in extra:
+                continue
             terms = list(_alternatives(la, lvl))
             for tier, a in ((SKIPS_EASY, ea), (SKIPS_HARD, ha), (SKIPS_INSANE, ia)):
                 if a is not None and skips >= tier:
                     terms += _alternatives(a, lvl)
             table.append((name, terms))
-        _ROUTES_CACHE[skips] = table
-    return _ROUTES_CACHE[skips]
+        _ROUTES_CACHE[key] = table
+    return _ROUTES_CACHE[key]
 
 _DEMOTE_CACHE = {}
 
-def gadgets_not_needed(skips: int, candidates) -> frozenset:
+def gadgets_not_needed(skips: int, candidates, extra=()) -> frozenset:
     """Of `candidates` (gadget item names, in a fixed order), the ones that can
-    be USEFUL at this skip level without stranding any location."""
-    key = (skips, tuple(candidates))
+    be USEFUL at this skip level without stranding any location. `extra`: the
+    Rex Hide 'n Seek spot keys this seed uses (their routes count too)."""
+    key = (skips, tuple(candidates), tuple(extra))
     if key in _DEMOTE_CACHE:
         return _DEMOTE_CACHE[key]
-    routes = _routes_by_location(skips)
+    routes = _routes_by_location(skips, extra)
     gone = set()
     for g in candidates:
         trial = gone | {g}
@@ -1005,6 +1029,13 @@ def set_rules(world: "ToyStory2World") -> None:
     # rule()'s KeyError guard, so this single loop is safe for every option combo.
     for _loc in ALL_LOCATIONS:
         rule(_loc.name, location_access_rule(_loc.name, world))
+
+    # ── REX HIDE 'N SEEK (3.2.0) ────────────────────────────────
+    # Still one "Talk to Rex" check per level, but its rule is the rule of the
+    # hiding spot this seed put him in (the default spot's row no longer
+    # applies: he is never there).
+    for _lvl, _n in (getattr(world, "_rex_spots", None) or {}).items():
+        rule(f"{_lvl} - Talk to Rex", location_access_rule(spot_location_key(_lvl, _n), world))
 
     # ── STAR COMMAND MISSIONS ───────────────────────────────────
     # A mission's location is reachable exactly when its underlying check is:
