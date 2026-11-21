@@ -635,6 +635,31 @@ class BuzzIsHearingVoicesTrapWeight(TrapWeight):
     display_name = "Buzz Is Hearing Voices Trap Weight"
 
 
+class JumpScareTrapWeight(TrapWeight):
+    """VOLUME WARNING: this trap is LOUD.
+
+    Buzz's visor face fills the whole screen, shaking, while he yells "No
+    time to lose!" as loud as the game can play it. Lasts under a second.
+    If loud sounds or jump scares bother you, set this to Off or turn on
+    Quieter Jump Scare below.
+
+    Mid-run, type /jumpscare in the client to switch between full, quiet and
+    off (or /jumpscare full, /jumpscare quiet, /jumpscare off)."""
+    display_name = "Jump Scare Trap Weight"
+
+
+class QuieterJumpScare(Toggle):
+    """Please turn this on if you're sensitive to loud sounds or jump scares.
+
+    Plays the Jump Scare Trap's yell once at a lower volume instead of three
+    times at once at full volume. The face still fills the screen.
+
+    You can change this mid-run with /jumpscare in the client (full, quiet or
+    off)."""
+    display_name = "Quieter Jump Scare"
+    default = 0
+
+
 class FillerWeight(Choice):
     """Base class for filler weights. Set to 'off' to never see this filler. If
     EVERY filler (including Determination to Save Woody) is set to 'off',
@@ -670,7 +695,7 @@ class BuzzQuipFillerWeight(FillerWeight):
     """How often Buzz Quip appears among the filler items. Buzz says one of
     his lines. That's it."""
     display_name = "Buzz Quip Filler Weight"
-    default = 1  # Low
+    default = 3  # High
 
 
 class DeterminationFillerWeight(Choice):
@@ -1103,6 +1128,8 @@ class ToyStory2Options(PerGameCommonOptions):
     no_time_to_lose_trap_weight:        NoTimeToLoseTrapWeight
     whoa_trap_weight:                   WhoaTrapWeight
     buzz_is_hearing_voices_trap_weight: BuzzIsHearingVoicesTrapWeight
+    jump_scare_trap_weight:             JumpScareTrapWeight
+    quieter_jump_scare:                 QuieterJumpScare
     one_life_filler_weight:             OneLifeFillerWeight
     extra_battery_filler_weight:        ExtraBatteryFillerWeight
     invincible_buzz_filler_weight:      InvincibleBuzzFillerWeight
@@ -1167,10 +1194,10 @@ ts2_option_groups = [
     OptionGroup("Star Command Missions", MISSION_OPTION_CLASSES),
     OptionGroup("Sanity", [
         Movesanity,
+        Rexsanity,
         Lifesanity,
         Batterysanity,
         GreenLaserSanity,
-        Rexsanity,
         HintBlockSanity,
     ]),
     OptionGroup("Coinsanity", [
@@ -1199,6 +1226,8 @@ ts2_option_groups = [
         NoTimeToLoseTrapWeight,
         WhoaTrapWeight,
         BuzzIsHearingVoicesTrapWeight,
+        JumpScareTrapWeight,
+        QuieterJumpScare,
     ]),
     OptionGroup("Filler", [
         OneLifeFillerWeight,

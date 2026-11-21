@@ -1047,6 +1047,7 @@ class ToyStory2World(World):
             "No Time to Lose Trap":     self.options.no_time_to_lose_trap_weight.value,
             "WHOA! Trap":               self.options.whoa_trap_weight.value,
             "Buzz Is Hearing Voices Trap": self.options.buzz_is_hearing_voices_trap_weight.value,
+            "Jump Scare Trap":          self.options.jump_scare_trap_weight.value,
         }
         for trap_name, weight in weights.items():
             traps.extend([trap_name] * TRAP_WEIGHT_VALUES[weight])
@@ -1950,6 +1951,7 @@ class ToyStory2World(World):
             "quick_loads":                      options.quick_loads.value,
             "disc_launcher_fill_pockets":       options.disc_launcher_fill_pockets.value,
             "remembered_shortcuts":             options.remembered_shortcuts.value,
+            "quieter_jump_scare":               options.quieter_jump_scare.value,
             "on_screen_item_feed":              options.on_screen_item_feed.value,
             "disable_falling_animation":        options.disable_falling_animation.value,
             "start_every_level_with_full_health": options.start_every_level_with_full_health.value,

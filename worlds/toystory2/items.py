@@ -110,6 +110,7 @@ ITEM_TABLE: Dict[str, TS2ItemData] = {
     "No Time to Lose Trap":         TS2ItemData(BASE_ID + 89, trap),
     "WHOA! Trap":                   TS2ItemData(BASE_ID + 90, trap),
     "Buzz Is Hearing Voices Trap":  TS2ItemData(BASE_ID + 91, trap),
+    "Jump Scare Trap":              TS2ItemData(BASE_ID + 93, trap),
 
     # -- FILLER --
     "1 Life":                   TS2ItemData(BASE_ID + 61, filler),
@@ -243,7 +244,7 @@ TRAP_ITEMS = {
     "Freeze Buzz Trap", "Damage Buzz Trap", "Cutscene Trap",
     "Invincible Enemies Trap", "Narrow Vision Trap", "Dizzy Buzz",
     "Eject Buzz Trap", "No Time to Lose Trap", "WHOA! Trap",
-    "Buzz Is Hearing Voices Trap",
+    "Buzz Is Hearing Voices Trap", "Jump Scare Trap",
 }
 
 FILLER_ITEMS = {

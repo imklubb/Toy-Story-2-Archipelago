@@ -347,6 +347,61 @@ def _quick_load_save(ctx, on: bool) -> None:
         pass
 
 
+JUMP_SCARE_STORE = "toystory2_jump_scare"     # persistent_store category (3.3.0)
+JUMP_SCARE_MODES = ("full", "quiet", "off")
+
+
+def _jump_scare_saved(ctx) -> Optional[str]:
+    key = _quick_load_key(ctx)
+    if key is None:
+        return None
+    try:
+        import Utils
+        v = Utils.persistent_load().get(JUMP_SCARE_STORE, {}).get(key)
+        return v if v in JUMP_SCARE_MODES else None
+    except Exception:
+        return None
+
+
+def _jump_scare_save(ctx, mode: str) -> None:
+    key = _quick_load_key(ctx)
+    if key is None:
+        return
+    try:
+        import Utils
+        Utils.persistent_store(JUMP_SCARE_STORE, key, mode)
+    except Exception:
+        pass
+
+
+def _cmd_jumpscare(self, mode: str = "") -> bool:
+    """Change the Jump Scare Trap for this seed: full (loud), quiet, or off.
+    "/jumpscare" on its own goes full -> quiet -> off -> full."""
+    handler = getattr(self.ctx, "client_handler", None)
+    if handler is None or not hasattr(handler, "jump_scare_mode"):
+        self.output("Jump Scare: connect to BizHawk with Toy Story 2 loaded first.")
+        return False
+    arg = (mode or "").strip().lower()
+    alias = {"on": "full", "loud": "full", "full": "full", "quiet": "quiet",
+             "quieter": "quiet", "off": "off"}
+    if arg == "":
+        cur = handler.jump_scare_mode if handler.jump_scare_mode in JUMP_SCARE_MODES else "full"
+        new = JUMP_SCARE_MODES[(JUMP_SCARE_MODES.index(cur) + 1) % len(JUMP_SCARE_MODES)]
+    elif arg in alias:
+        new = alias[arg]
+    else:
+        self.output("Usage: /jumpscare, or /jumpscare full / quiet / off")
+        return False
+    handler.jump_scare_mode = new
+    _jump_scare_save(self.ctx, new)
+    self.output({
+        "full":  "Jump Scare is now FULL -- the face and three loud yells.",
+        "quiet": "Jump Scare is now QUIET -- the face and one softer yell.",
+        "off":   "Jump Scare is now OFF -- Jump Scare Traps do nothing.",
+    }[new] + "  (/jumpscare to change)")
+    return True
+
+
 def _cmd_missions(self) -> bool:
     """List your Star Command Missions, level by level."""
     handler = getattr(self.ctx, "client_handler", None)
@@ -514,7 +569,7 @@ def _cmd_speedup(self, state: str = "") -> bool:
 # 0x1FEC20 quick loads, 0x1FEC21 feature flags, 0x1FEC22-23 missions, 0x1FEC24 level live,
 # 0x1FEC25-26 challenge, 0x1FEC27 debug log, 0x1FEC28-2B spin meter mirror (lua only).
 # 3.2.0: 0x1FEC2C remembered shortcuts, 0x1FEC2D-31 sound traps / Eject Buzz /
-# Buzz Quip queues. free: 0x1FEC32 - 0x1FEC3F. The Lua's own scratch: music
+# Buzz Quip queues. 3.3.0: 0x1FEC32 Jump Scare queue. free: 0x1FEC33 - 0x1FEC3F. The Lua's own scratch: music
 # redirect 0x1FEC80 - 0x1FECCB, Rex stubs 0x1FECD0 - 0x1FED1F, sound scripts
 # 0x1FED40 - 0x1FED7F (0x1FEC40 - 0x1FEC65 is the Potato Head reward buffer).
 SHORTCUT_ADDR                   = (0x1FEC2C, 1, "MainRAM")   # both ways: bit per shortcut
@@ -523,9 +578,10 @@ SHARED_TRAP_NO_TIME_TO_LOSE     = (0x1FEC2E, 1, "MainRAM")
 SHARED_TRAP_WHOA                = (0x1FEC2F, 1, "MainRAM")
 SHARED_TRAP_HEARING_VOICES      = (0x1FEC30, 1, "MainRAM")
 SHARED_FILLER_BUZZ_QUIP         = (0x1FEC31, 1, "MainRAM")
+SHARED_TRAP_JUMP_SCARE          = (0x1FEC32, 1, "MainRAM")   # 3.3.0
 # 0x1FE954-5D: Rex Hide 'n Seek, the hiding spot per level (COIN_DESC_LEVEL_ORDER),
 # 0xE0 | spot (1-5), 0 = Rex at his own spot. 0x1FE95E: more feature flags,
-# 0x50 | bit0 Remembered Shortcuts.
+# 0x50 | bit0 Remembered Shortcuts, bit1 Jump Scare quiet, bit2 Jump Scare off (3.3.0).
 REX_SPOT_BASE                   = 0x1FE954
 FEATURE2_ADDR                   = (0x1FE95E, 1, "MainRAM")
 FEATURE2_TAG                    = 0x50
@@ -659,7 +715,7 @@ LUA_BEACON_BEAT, LUA_BEACON_ERR = 4, 5
 LUA_BEACON_VER                  = 6             # major, minor, patch
 
 # ── environment checks (2.3.0) ──────────────────────────────────────────────
-EXPECTED_LUA_VERSION            = (3, 2, 2)     # must match TS2_VERSION in ts2.lua
+EXPECTED_LUA_VERSION            = (3, 3, 0)     # must match TS2_VERSION in ts2.lua
 MIN_AP_VERSION                  = (0, 6, 4)     # must match archipelago.json
 
 # Disc check. Every address ts2.lua patches is revision-specific, so on the wrong
@@ -957,6 +1013,7 @@ TRAP_ITEM_TO_ADDR = {
     "No Time to Lose Trap":     SHARED_TRAP_NO_TIME_TO_LOSE,
     "WHOA! Trap":               SHARED_TRAP_WHOA,
     "Buzz Is Hearing Voices Trap": SHARED_TRAP_HEARING_VOICES,
+    "Jump Scare Trap":          SHARED_TRAP_JUMP_SCARE,
 }
 
 # Coin bundle item -> shared address
@@ -1220,6 +1277,11 @@ COIN_DESC_REG_LO           = 0x0C7400
 # below the health byte. The four exceptions (Alleys and Gullies Zurg Boats,
 # one Andy's Neighborhood Propeller Zurg Robot) are health bytes at +50 / +98
 # INSIDE a record, so their addr-4 is unrelated memory and is never written.
+# 3.3.0: checked planes / boats the Lua keeps despawned every frame.
+# 0x1FE840: tag 0xA5, level id, count, then count x 3-byte addresses.
+KEEP_GONE_ADDR    = 0x1FE840
+KEEP_GONE_TAG     = 0xA5
+KEEP_GONE_MAX     = 30
 ENEMY_SLOT_BASE   = 0x0C2F1A
 ENEMY_SLOT_STRIDE = 152
 ENEMY_CD_OFFSET   = -4
@@ -1399,6 +1461,7 @@ class ToyStory2Client(BizHawkClient):
         super().__init__()
         self.slot_data: Optional[dict] = None
         self.quick_loads: bool = True     # set per seed on Connected
+        self.jump_scare_mode: str = "full"  # 3.3.0, set per seed on Connected; /jumpscare
         self._quick_load_announced: bool = False
         self.last_item_index: int = 0
         self.checked_locations: set = set()
@@ -1432,6 +1495,7 @@ class ToyStory2Client(BizHawkClient):
         self._coin_level_cur: int = -1       # level id the coin state is tracking
         self._coin_ticks_in_level: int = 0   # ticks since we entered it
         self._coin_seen_alive: set = set()   # 1-byte coin addrs seen with health>0
+        self._coin_seen_small: set = set()   # ... seen with an ordinary health 1-127 (3.3.0)
         self._coin_dead_streak: dict = {}
         # Timer-mode suppression state, per visit (see _suppress_enemies_by_timer).
         self._enemy_cd_max: dict = {}        # addr -> largest countdown seen alive
@@ -1562,6 +1626,8 @@ class ToyStory2Client(BizHawkClient):
                     cmds = ctx.command_processor.commands
                     if "speedup" not in cmds:
                         cmds["speedup"] = _cmd_speedup
+                    if "jumpscare" not in cmds:
+                        cmds["jumpscare"] = _cmd_jumpscare
                     if "coinlog" not in cmds:
                         cmds["coinlog"] = _cmd_coinlog
                     if "missions" not in cmds:
@@ -1610,6 +1676,11 @@ class ToyStory2Client(BizHawkClient):
             _saved = _quick_load_saved(ctx)
             self.quick_loads = (_saved if _saved is not None
                                 else bool(self.slot_data.get("quick_loads", 1)))
+            # The Jump Scare setting: the yaml's Quieter Jump Scare, unless the
+            # player changed it with /jumpscare for this seed (remembered, like
+            # /speedup).
+            self.jump_scare_mode = (_jump_scare_saved(ctx)
+                                    or ("quiet" if self.slot_data.get("quieter_jump_scare", 0) else "full"))
             self.boss_reward_sent = set()
             self.prev_boss_level = -1
             self.death_link_sent = False
@@ -1669,6 +1740,7 @@ class ToyStory2Client(BizHawkClient):
             self._shop_error_logged = False
             self._coin_ticks_in_level = 0
             self._coin_seen_alive = set()
+            self._coin_seen_small = set()
             self._coin_dead_streak = {}
             self._enemy_cd_max = {}
             self._enemy_cd_seen_alive = set()
@@ -2354,7 +2426,9 @@ class ToyStory2Client(BizHawkClient):
             spots.append((0xE0 | n) if 1 <= n <= 5 else 0)
         writes.append((REX_SPOT_BASE, spots, "MainRAM"))
         writes.append((FEATURE2_ADDR[0],
-                       [FEATURE2_TAG | (1 if sd.get("remembered_shortcuts", 0) else 0)], "MainRAM"))
+                       [FEATURE2_TAG | (1 if sd.get("remembered_shortcuts", 0) else 0)
+                        | {"quiet": 2, "off": 4}.get(getattr(self, "jump_scare_mode", "full"), 0)],
+                       "MainRAM"))
         # Clear the name buffer's level tag ONCE per connection, so a previous
         # seed's names cannot be read as this one's.
         #
@@ -3098,6 +3172,7 @@ class ToyStory2Client(BizHawkClient):
             # the level change is detected unconditionally.
             self._coin_ticks_in_level = 0
             self._coin_seen_alive = set()
+            self._coin_seen_small = set()
             self._coin_dead_streak = {}
             self._enemy_cd_max = {}
             self._enemy_cd_seen_alive = set()
@@ -3119,6 +3194,13 @@ class ToyStory2Client(BizHawkClient):
         if self._level_stable_ticks < 15:
             if COIN_OBSERVE_EARLY:
                 await self._observe_coins_early(ctx, level_id)
+            # 3.3.0: the characters don't wait for the guard. Several stand right
+            # where Buzz starts, and the Lua rewrites a dialog only on the frame
+            # it opens -- so a character talked to in the first ~7 s used to give
+            # the game's own line ("a pizza planet token") and no hint. Their
+            # names come from the server, not from a read, so they go out from
+            # the first tick. Claims still wait for the guard (see early=True).
+            await self._npc_publish(ctx, level_id)
             return
 
         ear_coll    = reads[1][0]
@@ -3746,7 +3828,17 @@ class ToyStory2Client(BizHawkClient):
             return False
         return True
 
-    async def _process_toy_reward(self, ctx, level_id: int) -> None:
+    async def _npc_publish(self, ctx, level_id: int) -> None:
+        """3.3.0: the toy owners', Potato Head's and Hamm's offers during the
+        level-load guard. Publishing only, plus a hint for an offer shown in
+        THIS level (the Lua stamps the level it is in; a stamp that names any
+        other level waits for the guard like everything else)."""
+        if self.slot_data.get("hamm_checks", 1) == 2:
+            await self._process_shop(ctx, level_id, early=True)
+        await self._process_toy_reward(ctx, level_id, early=True)
+        await self._process_potato_reward(ctx, level_id, early=True)
+
+    async def _process_toy_reward(self, ctx, level_id: int, early: bool = False) -> None:
         """Tell the Lua what the five missing toys are worth, and hint it if asked.
 
         The same two halves the shop uses -- who it is for, and what it is -- so
@@ -3788,7 +3880,7 @@ class ToyStory2Client(BizHawkClient):
             seen = (await read(ctx.bizhawk_ctx, [TOY_HINT_LVL_ADDR]))[0][0]
         except Exception:
             return
-        if not seen or seen in self._toy_hinted:
+        if not seen or seen in self._toy_hinted or (early and seen != level_id):
             return
         self._toy_hinted.add(seen)
         hint_name = TOKEN_LEVEL_NAME_BY_LEVEL.get(seen)
@@ -3803,7 +3895,7 @@ class ToyStory2Client(BizHawkClient):
     def _potato_hint_on(self) -> bool:
         return bool(self.slot_data.get("potato_head_reward_hint", 0))
 
-    async def _process_potato_reward(self, ctx, level_id: int) -> None:
+    async def _process_potato_reward(self, ctx, level_id: int, early: bool = False) -> None:
         """Tell the Lua what Potato Head gives for his part, and hint it if asked.
         A copy of _process_toy_reward pointed at "Give Potato Head His X" and the
         POTATO_* buffer; see there for the why."""
@@ -3834,7 +3926,7 @@ class ToyStory2Client(BizHawkClient):
             seen = (await read(ctx.bizhawk_ctx, [POTATO_HINT_LVL_ADDR]))[0][0]
         except Exception:
             return
-        if not seen or seen in self._potato_hinted:
+        if not seen or seen in self._potato_hinted or (early and seen != level_id):
             return
         self._potato_hinted.add(seen)
         hid = self._location_map(ctx).get(POTATO_LOC_BY_LEVEL.get(seen, ""))
@@ -3844,7 +3936,7 @@ class ToyStory2Client(BizHawkClient):
         if not await self._hint_reward(ctx, hid, mission):
             self._potato_hinted.discard(seen)
 
-    async def _process_shop(self, ctx: "BizHawkClientContext", level_id: int) -> None:
+    async def _process_shop(self, ctx: "BizHawkClientContext", level_id: int, early: bool = False) -> None:
         """Wrapper: report once per connection, and never fail silently.
 
         game_watcher catches every exception and logs one line with no
@@ -3852,7 +3944,7 @@ class ToyStory2Client(BizHawkClient):
         not do names or hints" -- which cost several rounds of guessing. This
         says what it found, once, and prints a real traceback if it breaks."""
         try:
-            await self._process_shop_inner(ctx, level_id)
+            await self._process_shop_inner(ctx, level_id, early)
         except Exception:
             if not getattr(self, "_shop_error_logged", False):
                 self._shop_error_logged = True
@@ -3891,7 +3983,8 @@ class ToyStory2Client(BizHawkClient):
             logger.info("[TS2] Hamm's Shop: no scout data yet - item names appear "
                         "once the server answers the connect-time LocationScouts.")
 
-    async def _process_shop_inner(self, ctx: "BizHawkClientContext", level_id: int) -> None:
+    async def _process_shop_inner(self, ctx: "BizHawkClientContext", level_id: int,
+                                  early: bool = False) -> None:
         """Publish the shop's state to the Lua and collect claims from it.
 
         Two one-way channels, deliberately separate:
@@ -3970,7 +4063,9 @@ class ToyStory2Client(BizHawkClient):
 
         # ── BOUGHT: the Lua's purchases, turned into checks ──
         try:
-            raw = await read(ctx.bizhawk_ctx, [(SHOP_BOUGHT_BASE, 20, "MainRAM")])
+            # 3.3.0: during the level-load guard only the page goes out; claims
+            # are read once the level has settled, as they always were.
+            raw = (None,) if early else await read(ctx.bizhawk_ctx, [(SHOP_BOUGHT_BASE, 20, "MainRAM")])
             bought = raw[0]
         except Exception:
             bought = None
@@ -4001,6 +4096,8 @@ class ToyStory2Client(BizHawkClient):
             hint_lvl = (await read(ctx.bizhawk_ctx, [SHOP_HINT_LVL_ADDR]))[0][0]
         except Exception:
             hint_lvl = 0
+        if early and hint_lvl != level_id:
+            hint_lvl = 0                        # left for after the guard
         if hint_lvl:
             try:
                 await write(ctx.bizhawk_ctx, [(SHOP_HINT_LVL_ADDR[0], [0], "MainRAM")])
@@ -4120,6 +4217,8 @@ class ToyStory2Client(BizHawkClient):
                         self._coin_seen_alive.add(c["addr"])
                 elif raw[0] != 0:
                     self._coin_seen_alive.add(c["addr"])
+                    if raw[0] < 0x80:
+                        self._coin_seen_small.add(c["addr"])
                     self._coin_log(level_id, f"idx {c['idx']} ({c['kind']}) seen alive while the level is live")
         except Exception:
             return
@@ -4158,6 +4257,7 @@ class ToyStory2Client(BizHawkClient):
             self._coin_level_cur = level_id
             self._coin_ticks_in_level = 0
             self._coin_seen_alive = set()
+            self._coin_seen_small = set()
             self._coin_dead_streak = {}
             self._enemy_cd_max = {}
             self._enemy_cd_seen_alive = set()
@@ -4249,7 +4349,19 @@ class ToyStory2Client(BizHawkClient):
                         v = raw[0]
                         if v != 0:
                             self._coin_seen_alive.add(c["addr"])
+                        if 0 < v < 0x80:
+                            self._coin_seen_small.add(c["addr"])
                         collected = (v == 0) and (c["addr"] in self._coin_seen_alive)
+                        # 3.3.0: a killed enemy's health goes NEGATIVE (231 =
+                        # -25) for its explosion, and only reaches 0 when the
+                        # explosion ends -- which the game pauses whenever the
+                        # enemy is off screen, so walking away left it at 231
+                        # and the check never went. Negative counts as killed,
+                        # but only after this visit has seen it alive at an
+                        # ordinary health (1-127), so load garbage can't fire it.
+                        if (v >= 0x80 and c["kind"] in ("enemy", "plane")
+                                and c["addr"] in self._coin_seen_small):
+                            collected = True
                     if armed and collected:
                         new_idx.add(c["idx"])
                     elif collected:
@@ -4296,6 +4408,18 @@ class ToyStory2Client(BizHawkClient):
                 writes.append((c["addr"], [0x00, 0x00, 0x00, 0x80], "MainRAM"))
             else:                              # enemy / plane -- handled below
                 enemies.append(c)
+
+        # 3.3.0: planes, and enemies with no respawn countdown (the Zurg Boats),
+        # come back over and over (a plane box keeps relaunching its planes).
+        # This tick's health write only lands twice a second, so in between a
+        # boat could surface and hurt Buzz and a plane sat in its spawn
+        # animation. The Lua keeps these at 0 on EVERY frame from this list.
+        every_frame = [c["addr"] for c in enemies
+                       if c["kind"] == "plane" or not _enemy_has_countdown_slot(c["addr"])][:KEEP_GONE_MAX]
+        buf = [KEEP_GONE_TAG, level_id & 0xFF, len(every_frame)]
+        for a in every_frame:
+            buf += [a & 0xFF, (a >> 8) & 0xFF, (a >> 16) & 0xFF]
+        writes.append((KEEP_GONE_ADDR, buf, "MainRAM"))
 
         if enemies and TS2_SUPPRESS_MODE == "timer":
             # Timer mode is enemies-only for now: the toy planes are on the same
