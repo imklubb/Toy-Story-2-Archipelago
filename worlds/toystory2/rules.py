@@ -4,6 +4,7 @@ from BaseClasses import CollectionState
 from .logic_data import ALL_LOCATIONS, COIN_DATA, LOC_BY_NAME, Loc
 from .items import TOY_BUNDLE_NAME
 from .rex_spots import REX_SPOTS, spot_location_key
+from .souls import parse_required, SOUL_BY_ITEM
 
 if TYPE_CHECKING:
     from . import ToyStory2World
@@ -338,7 +339,9 @@ def can_access_level(state: CollectionState, player: int, level: str, world: "To
         toks = token_count(state, player)
 
         def boss_defeated(boss_level: str, attack) -> bool:
-            return can_access_level(state, player, boss_level, world) and attack()
+            # 3.4.0: the fight only starts with the boss's soul (Boss Souls).
+            return (can_access_level(state, player, boss_level, world) and attack()
+                    and souls_ok(state, player, f"{boss_level} - Defeat Reward 1"))
 
         bombs_def = lambda: boss_defeated(
             "Bombs Away!", lambda: has_any_attack(state, player))
@@ -542,6 +545,53 @@ for _lvl, _spots in REX_SPOTS.items():
         )
 
 # ============================================================
+# SOULS (3.4.0)
+# ============================================================
+# The sheet's "Required Souls" column: every soul listed is needed (AND), on top
+# of the movement logic, at every skip tier -- a missing soul means the thing
+# isn't in the level at all, and no skip gets around that. A soul only counts
+# when its group is turned on; the world keeps, per rules key, just the souls
+# of the groups this seed has (world._soul_req, built in generate_early).
+SOULS_REQ = {}   # rules key -> tuple of soul item names (all groups)
+for _loc in ALL_LOCATIONS:
+    _r = parse_required(getattr(_loc, "souls", ""))
+    if _r:
+        SOULS_REQ[_loc.name] = _r
+for _lvl, _spots in REX_SPOTS.items():
+    for _sp in _spots:
+        _r = parse_required(getattr(_sp, "souls", ""))
+        if _r:
+            SOULS_REQ[spot_location_key(_lvl, _sp.n)] = _r
+
+
+def soul_requirements(groups) -> dict:
+    """Rules key -> the soul items needed with these soul groups turned on."""
+    out = {}
+    for name, req in SOULS_REQ.items():
+        need = tuple(r for r in req if SOUL_BY_ITEM[r].group in groups)
+        if need:
+            out[name] = need
+    return out
+
+
+def souls_ok(state, player, name) -> bool:
+    try:
+        req = state.multiworld.worlds[player]._soul_req.get(name)
+    except AttributeError:
+        return True
+    if not req:
+        return True
+    return all(state.has(r, player) for r in req)
+
+
+def final_showdown_souls_ok(state, player, world) -> bool:
+    """The souls the Final Showdown fight waits for (Require Final Showdown
+    Soul(s) / Require Woody and/or Jessie Soul). Not part of ENTERING the level:
+    without them it can be entered, the fight just never starts."""
+    return all(state.has(n, player) for n in getattr(world, "_fs_need", ()))
+
+
+# ============================================================
 # GADGETS THE LOGIC NEVER NEEDS AT THIS SKIP LEVEL  (2.3.2)
 # ============================================================
 # A gadget is progression only if some location cannot be reached without it.
@@ -641,7 +691,10 @@ import re as _re
 _COINOFF_RE = _re.compile(r"^50 Coins and (.+) if Coinsanity is off$")
 
 def _reach(state, player, name, skips):
-    """Movement/gadget reachability for a location (logic + skip tiers), no misc."""
+    """Movement/gadget reachability for a location (logic + skip tiers), no misc.
+    3.4.0: and its souls -- a thing whose soul is missing isn't there to reach."""
+    if not souls_ok(state, player, name):
+        return False
     c = _COMPILED.get(name)
     if c is None:
         return True
@@ -927,6 +980,10 @@ def goal_rule(state: CollectionState, player: int, world: "ToyStory2World") -> b
 
     # Star Command Missions ride on top of every goal, both modes.
     if not missions_met(state, player, world):
+        return False
+
+    # 3.4.0: the souls the Final Showdown fight waits for.
+    if not final_showdown_souls_ok(state, player, world):
         return False
 
     if mode == GAME_MODE_LINEAR:

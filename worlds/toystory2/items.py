@@ -155,6 +155,15 @@ ITEM_TABLE: Dict[str, TS2ItemData] = {
     "Progressive Battery Capacity": TS2ItemData(BASE_ID + 87, use),
 }
 
+# -- SOULS (3.4.0) --
+# One per character / missing toy / enemy / lock / miniboss / boss (souls.py).
+# Progression; the pool step demotes the ones nothing in the seed needs.
+from .souls import SOULS, SOUL_PREFIX, SOUL_ID_OFFSET
+for _i, _s in enumerate(SOULS):
+    ITEM_TABLE[SOUL_PREFIX + _s.name] = TS2ItemData(BASE_ID + SOUL_ID_OFFSET + _i,
+                                                    filler if _s.filler else prog)
+SOUL_ITEMS = {SOUL_PREFIX + _s.name for _s in SOULS}
+
 # -- DYNAMIC CLASSIFICATION HELPERS --
 
 def get_disc_launcher_alleys_classification(coinsanity: bool) -> ItemClassification:

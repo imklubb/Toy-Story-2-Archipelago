@@ -22,6 +22,10 @@ from .locations import (
 from .logic_data import COIN_DATA
 from .rules import set_rules, can_access_level, gadgets_not_needed
 from .rex_spots import REX_SPOTS, spot_location_key
+from .souls import (
+    SOUL_BY_ITEM, enabled_groups, final_showdown_souls, souls_in_pool,
+)
+from .rules import soul_requirements
 from .missions import (
     CATEGORIES, CATEGORY_BY_KEY, ALL_MISSION_LOCATIONS, MISSION_STAR, Mission,
     category_levels, underlying_name, mission_location_name, mission_location_id,
@@ -780,6 +784,9 @@ class ToyStory2World(World):
         if name in SKIP_DEMOTION_CANDIDATES and name in gadgets_not_needed(
                 self.options.skips.value, SKIP_DEMOTION_CANDIDATES, self._rex_spot_keys()):
             cls = ItemClassification.useful
+        # 3.4.0: a filler soul the Final Showdown needs (Woody) is progression.
+        if name in (getattr(self, "_fs_need", None) or ()):
+            cls = ItemClassification.progression
         return ToyStory2Item(name, cls, data.code, self.player)
 
     def _rex_spot_keys(self) -> tuple:
@@ -1240,6 +1247,13 @@ class ToyStory2World(World):
                     n = self.random.choice(pick)
                 self._rex_spots[lvl] = n
 
+        # ── SOULS (3.4.0) ─────────────────────────────────────
+        # Which soul groups this seed has, the souls each rules key needs with
+        # them (rules.souls_ok), and what the Final Showdown fight waits for.
+        self._soul_groups = enabled_groups(options)
+        self._soul_req = soul_requirements(self._soul_groups)
+        self._fs_need, self._fs_mode = final_showdown_souls(options)
+
     # ── CREATE REGIONS ────────────────────────────────────────
 
     def create_regions(self) -> None:
@@ -1513,6 +1527,25 @@ class ToyStory2World(World):
         for _ in range(self._battery_capacity_items()):
             items_to_add.append(self._make_item("Progressive Battery Capacity"))
 
+        # ── SOULS (3.4.0) ─────────────────────────────────────
+        # One of each soul in the groups that are on, plus whatever the Final
+        # Showdown needs on top (Woody / Jessie / the combined Stinky Pete).
+        # Progression, except the ones nothing can need: the filler souls
+        # (Woody unless the goal wants him, the Lawnmower, the Hula Hoop) and
+        # Rex's when Rex isn't a check.
+        self._soul_count = 0
+        for soul_item in souls_in_pool(options):
+            if soul_item in self._fs_need:
+                cls = ItemClassification.progression
+            elif SOUL_BY_ITEM[soul_item].filler:
+                cls = ItemClassification.filler
+            elif soul_item == "Soul of Rex" and not options.rexsanity.value:
+                cls = ItemClassification.useful
+            else:
+                cls = None
+            items_to_add.append(self._make_item(soul_item, cls))
+            self._soul_count += 1
+
         # ── PRE-COLLECT MOVES IF NO MOVESANITY ───────────────
         if movesanity == 0:
             for move in MOVE_ITEMS:
@@ -1573,6 +1606,9 @@ class ToyStory2World(World):
                         f"locations) and/or the received bundle size larger (fewer "
                         f"items), or enable more sanities to add locations."
                     )
+            if getattr(self, "_soul_count", 0):
+                hint += (f" Souls take {self._soul_count} of those items: turning "
+                         f"some soul groups off, or more sanities on, makes room.")
             raise OptionError(
                 f"[Toy Story 2] Player {self.player} "
                 f"('{self.multiworld.get_player_name(self.player)}'): the selected "
@@ -1646,6 +1682,9 @@ class ToyStory2World(World):
                         f"fix — at {recv * 5 if recv < 25 else 25} it would be "
                         f"roughly a fifth of the items for the same coins."
                     )
+            if getattr(self, "_soul_count", 0):
+                hint += (f" Souls take {self._soul_count} of the item slots: "
+                         f"turning some soul groups off makes room.")
             raise OptionError(
                 f"[Toy Story 2] Player {self.player} "
                 f"('{self.multiworld.get_player_name(self.player)}'): the "
@@ -1946,6 +1985,15 @@ class ToyStory2World(World):
             # Rex is in, {level: 1-5}. {} otherwise.
             "rex_spots":                        dict(getattr(self, "_rex_spots", {}) or {}),
             "hint_block_sanity":                options.hint_block_sanity.value,
+            # Souls (3.4.0)
+            "npc_souls":                        options.npc_souls.value,
+            "missing_toy_souls":                options.missing_toy_souls.value,
+            "enemy_souls":                      options.enemy_souls.value,
+            "lock_souls":                       options.lock_souls.value,
+            "miniboss_souls":                   options.miniboss_souls.value,
+            "boss_souls":                       options.boss_souls.value,
+            "require_final_showdown_souls":     options.require_final_showdown_souls.value,
+            "require_woody_jessie_souls":       options.require_woody_jessie_souls.value,
             # QOL
             "skip_cutscenes":                   options.skip_cutscenes.value,
             "quick_loads":                      options.quick_loads.value,

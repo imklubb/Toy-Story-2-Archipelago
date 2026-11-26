@@ -215,6 +215,19 @@ def _misc_lines(world, key: str, state) -> List[Line]:
     return lines
 
 
+def _souls_lines(world, key: str, state) -> List[Line]:
+    """3.4.0: the souls this check needs (only the groups the seed has on)."""
+    req = (getattr(world, "_soul_req", None) or {}).get(key)
+    if not req:
+        return []
+    line: Line = [_t("Souls: ")]
+    for i, s in enumerate(req):
+        if i:
+            line.append(_t(", "))
+        line.append(_c(state.has(s, world.player), s))
+    return [line]
+
+
 def _status(world, name: str, state) -> Part:
     try:
         ok = world.multiworld.get_location(name, world.player).can_reach(state)
@@ -229,6 +242,7 @@ def _explain_sheet(world, name: str, key: str, state, header_extra: str = "") ->
     out = [[_t(f"{name}{header_extra} -- "), _status(world, name, state)],
            _level_line(world, level, state)]
     out += _reach_lines(world, key, state)
+    out += _souls_lines(world, key, state)
     out += _misc_lines(world, key, state)
     return out
 
@@ -251,6 +265,7 @@ def _explain_shop(world, name: str, level: str, slot: int, state) -> List[Line]:
            _level_line(world, level, state),
            [_t("Needs: ")] + _coins_have(world, level, coins, state)]
     out += _reach_lines(world, f"{level} - Hamm's 50 Coins Token", state, "To reach Hamm")
+    out += _souls_lines(world, f"{level} - Hamm's 50 Coins Token", state)
     return out
 
 
@@ -272,6 +287,14 @@ def _explain_goal(world, name: str, state) -> List[Line]:
            _level_line(world, "Prospector Showdown", state),
            [_t("Needs: "), _c(R.has_stomp(state, player), "Stomp"), _t(" or "),
             _c(R.has_spin(state, player), "Spin")]]
+    need = getattr(world, "_fs_need", None) or []
+    if need:
+        line: Line = [_t("Final Showdown souls: ")]
+        for i, s in enumerate(need):
+            if i:
+                line.append(_t(", "))
+            line.append(_c(state.has(s, player), s))
+        out.append(line)
     req = getattr(world, "_mission_required", None) or {}
     if req:
         out.append([_t("Star Command Missions: "),

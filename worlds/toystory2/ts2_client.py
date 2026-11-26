@@ -579,6 +579,16 @@ SHARED_TRAP_WHOA                = (0x1FEC2F, 1, "MainRAM")
 SHARED_TRAP_HEARING_VOICES      = (0x1FEC30, 1, "MainRAM")
 SHARED_FILLER_BUZZ_QUIP         = (0x1FEC31, 1, "MainRAM")
 SHARED_TRAP_JUMP_SCARE          = (0x1FEC32, 1, "MainRAM")   # 3.3.0
+# 3.4.0 Souls (client -> lua), in the free run after the Potato Head buffer:
+#   0x1FEC66  tag 0x5A (anything else = souls off, nothing hidden)
+#   0x1FEC67-6E  64-bit hide mask, bit i = souls.SOULS[i] is missing (its group
+#             is on and it hasn't been received): ts2.lua hides that kind
+#   0x1FEC6F  Final Showdown: bit0 fight blocked, bit1/2/3 hide Stinky Pete /
+#             Gunslinger / Blacksmith there, bits 4-7 souls still missing (0-15)
+SOULS_TAG_ADDR                  = (0x1FEC66, 1, "MainRAM")
+SOULS_TAG                       = 0x5A
+SOULS_MASK_ADDR                 = (0x1FEC67, 8, "MainRAM")
+SOULS_TFS_ADDR                  = (0x1FEC6F, 1, "MainRAM")
 # 0x1FE954-5D: Rex Hide 'n Seek, the hiding spot per level (COIN_DESC_LEVEL_ORDER),
 # 0xE0 | spot (1-5), 0 = Rex at his own spot. 0x1FE95E: more feature flags,
 # 0x50 | bit0 Remembered Shortcuts, bit1 Jump Scare quiet, bit2 Jump Scare off (3.3.0).
@@ -715,7 +725,7 @@ LUA_BEACON_BEAT, LUA_BEACON_ERR = 4, 5
 LUA_BEACON_VER                  = 6             # major, minor, patch
 
 # ── environment checks (2.3.0) ──────────────────────────────────────────────
-EXPECTED_LUA_VERSION            = (3, 3, 2)     # must match TS2_VERSION in ts2.lua
+EXPECTED_LUA_VERSION            = (3, 4, 0)     # must match TS2_VERSION in ts2.lua
 MIN_AP_VERSION                  = (0, 6, 4)     # must match archipelago.json
 
 # Disc check. Every address ts2.lua patches is revision-specific, so on the wrong
@@ -732,6 +742,9 @@ DISC_SIGNATURE = (
 )
 DISC_SERIAL_ADDR                = (0x00943C, 13, "MainRAM")
 DISC_SERIAL_EXPECTED            = b"SLUS_008.93"
+# How long the code has to read wrong, with the serial already readable, before
+# the disc is called the wrong revision (3.4.0: the false alarm fix).
+DISC_CHECK_GRACE                = 15.0
 
 # Prospector open mode unlock
 SHARED_PROSPECTOR_UNLOCK        = (0x1FE9C6, 1, "MainRAM")
@@ -1524,6 +1537,7 @@ class ToyStory2Client(BizHawkClient):
         # ── Lua health beacon (see _check_lua_health) ──
         self._env_checked: bool = False
         self._env_fail_streak: int = 0
+        self._env_bad_since = None               # 3.4.0: when the code first read wrong
         self._env_ver_reported: bool = False
         self._health_last: Optional[int] = None
         self._health_stalls: int = 0
@@ -1654,6 +1668,7 @@ class ToyStory2Client(BizHawkClient):
             self.restored_from_server = False
             self._env_checked = False
             self._env_fail_streak = 0
+            self._env_bad_since = None
             self._env_ver_reported = False
             # ── STATE THAT MUST NOT SURVIVE A SEED CHANGE ────────
             # The AP client reuses ONE client object for the whole session, so
@@ -2169,6 +2184,24 @@ class ToyStory2Client(BizHawkClient):
         # A serial that does not even look like one means we read too early;
         # treat that as inconclusive rather than raising a false alarm.
         serial_known = serial[:4] in (b"SLUS", b"SLES", b"SCES", b"SCUS", b"SLPS", b"SLPM")
+        # 3.4.0: the false alarm. Connected while the console was still booting
+        # (or reset while connected), the game's code is not in memory yet, so
+        # every signature word reads wrong. That used to be reported as the
+        # wrong disc revision after just three reads, and the check never ran
+        # again. Now nothing is decided until the serial is readable AND the
+        # code has read wrong for a while: a disc that really is REV 1 stays
+        # wrong forever, a booting one comes right within seconds.
+        if not serial_known and sig_bad:
+            self._env_fail_streak = 0
+            self._env_bad_since = None
+            return                                  # inconclusive; check again later
+        if sig_bad and serial.startswith(DISC_SERIAL_EXPECTED):
+            import time as _time
+            now = _time.monotonic()
+            if getattr(self, "_env_bad_since", None) is None:
+                self._env_bad_since = now
+            if now - self._env_bad_since < DISC_CHECK_GRACE:
+                return                              # still loading; re-check later
         if serial_known and not serial.startswith(DISC_SERIAL_EXPECTED):
             disc_problems.append(
                 "Wrong disc: this is %s, but Toy Story 2 AP requires the NTSC-U "
@@ -2177,9 +2210,6 @@ class ToyStory2Client(BizHawkClient):
             # Right serial (or unknown) but the code is not where we expect it.
             # The REV 1 pressing carries the same serial and shifts the code, so
             # this is the check that actually catches it.
-            self._env_fail_streak += 1
-            if self._env_fail_streak < 3:
-                return                              # still loading; re-check later
             disc_problems.append(
                 "Wrong disc revision: the game code is not where this world expects "
                 "it (%s). Toy Story 2 AP requires the ORIGINAL NTSC-U SLUS-00893 - "
@@ -2188,6 +2218,7 @@ class ToyStory2Client(BizHawkClient):
 
         self._env_checked = True
         self._env_fail_streak = 0
+        self._env_bad_since = None
         # Version problems were already printed above; print whatever the disc
         # probe added, then one closing line if anything at all was wrong.
         for p in disc_problems:
@@ -2635,6 +2666,9 @@ class ToyStory2Client(BizHawkClient):
                 (SHARED_GOAL_BOSS_REQ[0], [min(max(_boss_req, 0), 255)], "MainRAM"),
                 (SHARED_GOAL_TOK_REQ[0],  [min(max(_tok_gate, 0), 255)], "MainRAM"),
             ]
+
+        # ── SOULS (3.4.0) ─────────────────────────────────────
+        writes += self._souls_writes(ctx)
 
         # ── STAR COMMAND MISSIONS (3.0.0) ─────────────────────
         # Both modes. Linear needs it to keep the Final Showdown shut; open mode
@@ -5003,6 +5037,53 @@ class ToyStory2Client(BizHawkClient):
             missing.append(stars_why)
         return (not missing), ", ".join(missing)
 
+    # ── SOULS (3.4.0) ─────────────────────────────────────────
+
+    def _souls_state(self, ctx) -> tuple:
+        """(hide mask, Final Showdown souls still missing, how its three bosses
+        go: 'each' / 'combined' / '') from the items received."""
+        from .souls import SOULS, SOUL_PREFIX, GROUP_OPTION, FS_SOULS, WOODY, JESSIE
+        sd = self.slot_data or {}
+        groups = {g for g, key in GROUP_OPTION.items() if sd.get(key, 0)}
+        owned = set()
+        for it in ctx.items_received:
+            name = ctx.item_names.lookup_in_game(it.item)
+            if name:
+                owned.add(name)
+        mask = 0
+        for i, s in enumerate(SOULS):
+            if s.group in groups and SOUL_PREFIX + s.name not in owned:
+                mask |= 1 << i
+        need, mode = [], ""
+        if sd.get("require_final_showdown_souls", 0):
+            if "miniboss" in groups:
+                need, mode = list(FS_SOULS), "each"
+            elif "boss" in groups:
+                need, mode = ["Soul of Stinky Pete"], "combined"
+        wj = sd.get("require_woody_jessie_souls", 0)
+        if wj in (1, 3):
+            need.append(WOODY)
+        if wj in (2, 3):
+            need.append(JESSIE)
+        missing = [n for n in need if n not in owned]
+        return mask, missing, mode
+
+    def _souls_writes(self, ctx) -> list:
+        from .souls import FS_SOULS
+        mask, missing, mode = self._souls_state(ctx)
+        tfs = (1 if missing else 0) | (min(len(missing), 15) << 4)
+        if mode == "each":
+            for bit, name in zip((1, 2, 3), FS_SOULS):
+                if name in missing:
+                    tfs |= 1 << bit
+        elif mode == "combined" and FS_SOULS[0] in missing:
+            tfs |= 0x0E
+        return [
+            (SOULS_MASK_ADDR[0], list(mask.to_bytes(8, "little")), "MainRAM"),
+            (SOULS_TFS_ADDR[0], [tfs], "MainRAM"),
+            (SOULS_TAG_ADDR[0], [SOULS_TAG], "MainRAM"),
+        ]
+
     async def _check_goal(self, ctx: "BizHawkClientContext") -> None:
         if ctx.finished_game:
             return
@@ -5019,6 +5100,11 @@ class ToyStory2Client(BizHawkClient):
         # used to send the completion on the spot and end their run. The screen
         # says where they are; the items say whether they were allowed.
         met, missing = self._goal_conditions_met(ctx)
+        # 3.4.0: the Final Showdown souls. The fight can't start without them,
+        # so getting here without them means the lock was beaten (a savestate).
+        _souls_missing = self._souls_state(ctx)[1]
+        if met and _souls_missing:
+            met, missing = False, ", ".join(_souls_missing)
         if not met:
             # Log only. A player who got here has already been told they were
             # thrown out of a level they had not unlocked; explaining the goal

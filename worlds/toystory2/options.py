@@ -926,6 +926,104 @@ class LivesCarryMoreWeightSparesDeathLinks(Toggle):
 
 
 # ============================================================
+# SOULS (3.4.0)
+# ============================================================
+# Every character, missing toy, enemy, lock, miniboss and boss has a soul.
+# Until you find its soul, that kind doesn't show up in any level.
+
+class NPCSouls(Toggle):
+    """Every character has a soul: Hamm, Rex, Mr. Potato Head, Bo Peep, the race
+    starters and everyone who wants their missing toys back.
+
+    Until you find a character's soul they're nowhere to be found, in every
+    level, so you can't talk to them, race them, shop with them or hand them
+    anything. Woody's soul is filler (unless the goal asks for him, see Require
+    Woody and/or Jessie Soul to Goal)."""
+    display_name = "NPC Souls"
+
+
+class MissingToySouls(Toggle):
+    """Every level's missing toys have a soul: the Sheep, the Soldiers, the
+    Worker Tikes and so on. Until you find it, that level's toys aren't there to
+    pick up."""
+    display_name = "Missing Toy Souls"
+
+
+class EnemySouls(Toggle):
+    """Every kind of enemy has a soul: Bouncing Zurg Robots, Propeller Zurg
+    Robots, Zurg Cars, Snakes, Vultures and the rest. The Plane Boxes share one
+    soul with the planes they launch.
+
+    Until you find a kind's soul, none of them show up, in any level. That's
+    nice and quiet, but you can't defeat them either, so the coins they drop wait
+    for their soul. The Lawnmower and Hula Hoop souls are filler."""
+    display_name = "Enemy Souls"
+
+
+class LockSouls(Toggle):
+    """The locks in Al's Toy Barn and Al's Penthouse have a soul. Until you find
+    it, the locks aren't there to open, and neither is what's behind them."""
+    display_name = "Lock Souls"
+
+
+class MinibossSouls(Toggle):
+    """Every miniboss has a soul: the Tin Robot, the Zurg Kite, the Jackhammer,
+    the Clown Top, the Dinosaur, the Buzz Lightyear Buggy, Spider Gunro, the
+    Gunslinger, Stinky Pete and the Blacksmith.
+
+    Until you find a miniboss's soul it isn't there, and its fight won't start
+    when you walk into its arena, so its Boss Token waits for its soul. Find the
+    soul and the fight starts the next time you walk in (even mid-visit)."""
+    display_name = "Miniboss Souls"
+
+
+class BossSouls(Toggle):
+    """Every boss has a soul: Slime Time, Bombs Away, Toy Barn Encounter and
+    Zurg. Until you find a boss's soul you can still enter its level, but the
+    fight never starts.
+
+    Toy Barn Encounter's boss can't be beaten until the robots it calls in are
+    defeated, so with Enemy Souls on it also needs their souls."""
+    display_name = "Boss Souls"
+
+
+class RequireFinalShowdownSouls(Toggle):
+    """The Final Showdown fight waits for its soul(s).
+
+    With Miniboss Souls on, that's all three: Stinky Pete, the Gunslinger and
+    the Blacksmith, the same souls you need for their own Boss Tokens. With only
+    Boss Souls on, it's one soul, "Soul of Stinky Pete", which brings all three.
+    With neither on, this does nothing.
+
+    Off: the Final Showdown starts as normal, with all three there, even if
+    you're missing their souls.
+
+    You can still enter the Final Showdown as soon as your goal lets you; until
+    the souls are in, the fight just won't start. The level's name on the Level
+    Select tells you how many souls you're still missing."""
+    display_name = "Require Final Showdown Soul(s)"
+
+
+class RequireWoodyJessieSouls(Choice):
+    """The Final Showdown fight also waits for Woody's and/or Jessie's soul.
+
+    Their souls are added to the pool for this even with NPC Souls off. With
+    NPC Souls off, Jessie still shows up in Al's Penthouse as normal; her soul
+    only matters for the Final Showdown.
+
+    Off: neither. Woody's soul is filler (with NPC Souls on).
+    Woody / Jessie / Both: the fight won't start until you have them. The
+    level's name on the Level Select tells you how many souls you're still
+    missing."""
+    display_name = "Require Woody and/or Jessie Soul to Goal"
+    option_off = 0
+    option_woody = 1
+    option_jessie = 2
+    option_both = 3
+    default = 0
+
+
+# ============================================================
 # DEBUG (3.1.2)
 # ============================================================
 
@@ -1116,6 +1214,15 @@ class ToyStory2Options(PerGameCommonOptions):
     green_laser_sanity:                 GreenLaserSanity
     rexsanity:                          Rexsanity
     hint_block_sanity:                  HintBlockSanity
+    # Souls (3.4.0)
+    npc_souls:                          NPCSouls
+    missing_toy_souls:                  MissingToySouls
+    enemy_souls:                        EnemySouls
+    lock_souls:                         LockSouls
+    miniboss_souls:                     MinibossSouls
+    boss_souls:                         BossSouls
+    require_final_showdown_souls:       RequireFinalShowdownSouls
+    require_woody_jessie_souls:         RequireWoodyJessieSouls
     # Traps and Filler
     filler_replaced_with_traps:         FillerReplacedWithTraps
     cutscene_trap_weight:               CutsceneTrapWeight
@@ -1213,6 +1320,16 @@ ts2_option_groups = [
         HammShopPricePressure,
         HammShopPriceSpread,
         HammShopHints,
+    ]),
+    OptionGroup("Souls", [
+        NPCSouls,
+        MissingToySouls,
+        EnemySouls,
+        LockSouls,
+        MinibossSouls,
+        BossSouls,
+        RequireFinalShowdownSouls,
+        RequireWoodyJessieSouls,
     ]),
     OptionGroup("Traps", [
         FillerReplacedWithTraps,
