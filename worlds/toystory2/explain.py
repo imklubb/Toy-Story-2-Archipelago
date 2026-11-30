@@ -159,20 +159,34 @@ def _level_line(world, level: str, state) -> Line:
     return [_t("Level: "), _c(ok, level), _t(" (open)" if ok else " (not open yet)")]
 
 
-def _reach_lines(world, key: str, state, label: str = "Logic") -> List[Line]:
+def _reach_lines(world, key: str, state, label: str = "Logic", videos: bool = True) -> List[Line]:
     """The base logic, then each skip tier the player's Skips setting allows."""
     player = world.player
     lvl, la, ea, ha, ia, _misc = R._COMPILED[key]
     skips = world.options.skips.value
     first: Line = [_t(f"{label}: ")]
     _render(la, state, player, lvl, first)
+    if videos:
+        first += _video_parts(key, "Base")
     lines = [first]
     for (tier, name), ast in zip(TIERS, (ea, ha, ia)):
         if ast is not None and skips >= tier:
             line: Line = [_t(f"{name}: ")]
             _render(ast, state, player, lvl, line)
+            if videos:
+                line += _video_parts(key, name.split()[0])
             lines.append(line)
     return lines
+
+
+def _video_parts(key: str, tier: str) -> Line:
+    """3.4.1: a clickable [video] per link the players' sheet has for this skip."""
+    try:
+        from . import skip_videos
+        skip_videos.start()
+        return skip_videos.key_parts(key, tier)
+    except Exception:
+        return []
 
 
 def _coins_have(world, level: str, coins: int, state) -> Line:
@@ -237,11 +251,12 @@ def _status(world, name: str, state) -> Part:
 
 
 # ---------------------------------------------------------------- per kind
-def _explain_sheet(world, name: str, key: str, state, header_extra: str = "") -> List[Line]:
+def _explain_sheet(world, name: str, key: str, state, header_extra: str = "",
+                   videos: bool = True) -> List[Line]:
     level = R._COMPILED[key][0]
     out = [[_t(f"{name}{header_extra} -- "), _status(world, name, state)],
            _level_line(world, level, state)]
-    out += _reach_lines(world, key, state)
+    out += _reach_lines(world, key, state, videos=videos)
     out += _souls_lines(world, key, state)
     out += _misc_lines(world, key, state)
     return out
@@ -251,8 +266,9 @@ def _explain_rex(world, name: str, level: str, n: int, state) -> List[Line]:
     hinted = level in (getattr(world, "_rex_hinted", None) or set())
     spots = REX_SPOTS.get(level, [])
     where = spots[n - 1].area if hinted and 0 < n <= len(spots) else "Unknown"
+    # (no skip videos until the spot is hinted: they'd show where he is)
     out = _explain_sheet(world, name, spot_location_key(level, n), state,
-                         f" (Hiding Spot {n}, Location: {where})")
+                         f" (Hiding Spot {n}, Location: {where})", videos=hinted)
     if not hinted:
         out.append([_t(f"Use /hint_rex {level} in the Toy Story 2 client to find out where he's hiding.")])
     return out

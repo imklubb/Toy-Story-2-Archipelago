@@ -467,12 +467,179 @@ def _cmd_explain(self, location: str = "") -> bool:
     return False
 
 
+# In-game level id -> the level's name in the logic sheet (for /skipvideos).
+SKIPVIDEO_LEVEL = {
+    1: "Andy's House", 2: "Andy's Neighborhood", 3: "Slime Time", 4: "Construction Yard",
+    5: "Alleys and Gullies", 6: "Bombs Away!", 7: "Al's Toy Barn", 8: "Al's Space Land",
+    9: "Toy Barn Encounter", 10: "Elevator Hop", 11: "Al's Penthouse",
+    12: "The Evil Emperor Zurg", 13: "Airport Infiltration", 14: "Tarmac Trouble",
+    15: "Prospector Showdown",
+}
+
+
+def _send_parts(ctx, parts) -> None:
+    """A line of JSON message parts to the client log only (clickable links
+    work in the window; never passed through to the emulator's screen)."""
+    try:
+        from CommonClient import CommonContext
+        CommonContext.on_print_json(ctx, {"data": parts})
+    except Exception:
+        logger.info("".join(p.get("text", "") for p in parts))
+
+
+def _cmd_skipvideos(self, level: str = "") -> bool:
+    """Videos of the skips: "/skipvideos" for the level you're in, "/skipvideos
+    <level>" for another (e.g. "/skipvideos CY"), "/skipvideos refresh" to
+    download the players' sheet again. Click a [video] to open it."""
+    from . import skip_videos as SV
+    from .logic_data import ALL_LOCATIONS
+    from .rex_spots import REX_SPOTS, spot_location_key
+    ctx = self.ctx
+    SV.start()
+    arg = (level or "").strip()
+    if arg.lower() == "refresh":
+        if not SV.configured():
+            self.output(SV.status())
+            return False
+        if SV.refresh(lambda: logger.info("[TS2] Skip videos updated: " + SV.status())):
+            self.output("Downloading the skip-video sheet again...")
+        else:
+            self.output("Already downloading. " + SV.status())
+        return True
+    if not SV.configured():
+        self.output(SV.status())
+        return False
+    levels = sorted({l.level for l in ALL_LOCATIONS}, key=lambda n: list(SKIPVIDEO_LEVEL.values()).index(n)
+                    if n in SKIPVIDEO_LEVEL.values() else 99)
+    if arg:
+        from .explain import LEVEL_SHORT
+        want = LEVEL_SHORT.get(arg.lower(), arg)
+        hits = [n for n in levels if n.lower() == want.lower()] or \
+               [n for n in levels if n.lower().startswith(want.lower())]
+        if len(hits) != 1:
+            self.output("Which level? " + ", ".join(levels))
+            return False
+        target = hits[0]
+    else:
+        handler = getattr(ctx, "client_handler", None)
+        target = SKIPVIDEO_LEVEL.get(getattr(handler, "_cur_level_id", None))
+    # base logic, then the skip tiers this seed's Skips setting allows (all
+    # three before connecting)
+    sd = getattr(getattr(ctx, "client_handler", None), "slot_data", None) or {}
+    skips = int(sd.get("skips", 3)) if isinstance(sd, dict) and sd else 3
+    tiers = ["Base"] + [t for i, t in enumerate(SV.SKIP_TIERS, 1) if skips >= i]
+
+    def keys(lvl):
+        # (rules key, what to call it, the row with the skip logic per tier)
+        for l in ALL_LOCATIONS:
+            if l.level == lvl:
+                yield l.name, l.name, l
+        for sp in REX_SPOTS.get(lvl, []):
+            yield spot_location_key(lvl, sp.n), f"{lvl} - Talk to Rex - Hiding Spot {sp.n} ({sp.area})", sp
+
+    if target is None:
+        counts = []
+        for lvl in levels:
+            n = sum(1 for k, _, _ in keys(lvl) for t in tiers if SV.videos(k, t))
+            if n:
+                counts.append(f"{lvl} ({n})")
+        self.output("Skip videos by level: " + (", ".join(counts) if counts else "none yet") +
+                    '. "/skipvideos <level>" to list them.')
+        return True
+    shown = 0
+    for key, label, row in keys(target):
+        for t in tiers:
+            if SV.videos(key, t):
+                # a video for a tier with no skip logic (yet): say so
+                extra = "" if t == "Base" or (getattr(row, t.lower(), "") or "").strip() else " (not in logic)"
+                _send_parts(ctx, [{"type": "text", "text": f"{label} -- {t}{extra}:"}] + SV.key_parts(key, t))
+                shown += 1
+    if not shown:
+        self.output(f"No skip videos for {target} yet ({', '.join(tiers)}).")
+    return True
+
+
 try:
     from MultiServer import mark_raw as _mark_raw
     _cmd_hint_rex = _mark_raw(_cmd_hint_rex)      # level names have spaces
     _cmd_explain = _mark_raw(_cmd_explain)
+    _cmd_skipvideos = _mark_raw(_cmd_skipvideos)
 except Exception:
     pass
+
+
+# 3.4.1: every Toy Story 2 command, registered as soon as the client starts (it
+# used to be once BizHawk connected, so /help didn't list them until then).
+def ts2_commands() -> dict:
+    return {
+        "speedup": _cmd_speedup,
+        "jumpscare": _cmd_jumpscare,
+        "missions": _cmd_missions,
+        "hint_rex": _cmd_hint_rex,
+        "skipvideos": _cmd_skipvideos,
+        "coinlog": _cmd_coinlog,
+    }
+
+
+def ts2_register_commands(processor_cls) -> None:
+    """Add our commands to a command processor class (idempotent). Without
+    Universal Tracker there is no /explain: a stub says how to get it."""
+    try:
+        cmds = processor_cls.commands
+        for name, fn in ts2_commands().items():
+            cmds.setdefault(name, fn)
+        cmds.setdefault("explain", _cmd_explain)
+    except Exception:
+        logger.debug("[TS2] could not register commands", exc_info=True)
+
+
+def ts2_command_summary(processor_cls=None) -> str:
+    """The startup list of the Toy Story 2 commands, one line each."""
+    ut = False
+    try:
+        ut = processor_cls is not None and processor_cls.commands.get("explain") is not _cmd_explain
+    except Exception:
+        pass
+    rows = [
+        ("/explain <location>", "what a check needs, with videos of its skips" if ut
+         else "what a check needs (install Universal Tracker for this)"),
+        ("/skipvideos [level]", "videos of the skips in a level (or \"refresh\")"),
+        ("/hint_rex <level>", "where Rex is hiding (Rexsanity Hide 'n Seek)"),
+        ("/missions", "your Star Command Missions"),
+        ("/jumpscare [full|quiet|off]", "how the Jump Scare Trap plays"),
+        ("/speedup [on|off]", "Quick Loads: fast-forward the loading screens"),
+    ]
+    w = max(len(r[0]) for r in rows)
+    return "Toy Story 2 commands (/help lists every command):\n" + \
+        "\n".join(f"  {a.ljust(w)}  {b}" for a, b in rows)
+
+
+def ts2_install_link_clicks() -> None:
+    """3.4.1: clicking a link in the client log ([video] after a skip) opens it
+    in the browser. A link is a markup ref whose text is an https:// address;
+    every other ref (item and player tooltips) behaves as before."""
+    try:
+        import kvui
+        cls = kvui.SelectableLabel
+    except Exception:
+        return
+    if getattr(cls, "_ts2_link_clicks", False):
+        return
+    orig = getattr(cls, "on_ref_press", None)
+
+    def on_ref_press(self, ref):
+        try:
+            url = str(ref).split("|", 1)[-1]
+            if url.startswith("https://") and not any(c.isspace() for c in url):
+                import webbrowser
+                webbrowser.open(url)
+                return True
+        except Exception:
+            pass
+        return orig(self, ref) if orig else None
+
+    cls.on_ref_press = on_ref_press
+    cls._ts2_link_clicks = True
 
 
 def ts2_add_missions_tab(manager) -> None:
@@ -527,6 +694,7 @@ def ts2_add_missions_tab(manager) -> None:
         Clock.schedule_interval(refresh, 1.0)
     except Exception:
         logger.exception("[TS2] could not set up the Missions tab (use /missions instead)")
+    ts2_install_link_clicks()
 
 
 def _cmd_coinlog(self, state: str = "") -> bool:
@@ -725,7 +893,7 @@ LUA_BEACON_BEAT, LUA_BEACON_ERR = 4, 5
 LUA_BEACON_VER                  = 6             # major, minor, patch
 
 # ── environment checks (2.3.0) ──────────────────────────────────────────────
-EXPECTED_LUA_VERSION            = (3, 4, 0)     # must match TS2_VERSION in ts2.lua
+EXPECTED_LUA_VERSION            = (3, 4, 1)     # must match TS2_VERSION in ts2.lua
 MIN_AP_VERSION                  = (0, 6, 4)     # must match archipelago.json
 
 # Disc check. Every address ts2.lua patches is revision-specific, so on the wrong
@@ -1636,23 +1804,12 @@ class ToyStory2Client(BizHawkClient):
                 ctx.want_slot_data = True
                 # /speedup. BizHawkClient has no hook for game commands, so add it
                 # to the processor's table the moment we know this is our game.
+                # (also done when the client starts; this covers a client
+                # started some other way)
+                ts2_register_commands(ctx.command_processor)
                 try:
-                    cmds = ctx.command_processor.commands
-                    if "speedup" not in cmds:
-                        cmds["speedup"] = _cmd_speedup
-                    if "jumpscare" not in cmds:
-                        cmds["jumpscare"] = _cmd_jumpscare
-                    if "coinlog" not in cmds:
-                        cmds["coinlog"] = _cmd_coinlog
-                    if "missions" not in cmds:
-                        cmds["missions"] = _cmd_missions
-                    if "hint_rex" not in cmds:
-                        cmds["hint_rex"] = _cmd_hint_rex
-                    # Without Universal Tracker there is no /explain: say how to
-                    # get it. With UT built in, its own /explain is already in
-                    # the table and is left alone.
-                    if "explain" not in cmds:
-                        cmds["explain"] = _cmd_explain
+                    from . import skip_videos
+                    skip_videos.start()
                 except Exception:
                     pass
                 return True
@@ -2945,6 +3102,7 @@ class ToyStory2Client(BizHawkClient):
         except Exception:
             return
         level_id = data[0][0]
+        self._cur_level_id = level_id          # /skipvideos with no level
         _tab = LEVEL_TO_TAB.get(level_id, "Level Select")
         if _tab != self._last_pub_tab:
             self._last_pub_tab = _tab

@@ -278,6 +278,49 @@ try:
                     "  - Open ts2.lua from %s, not from Downloads or anywhere else."
                     % ("%d.%d.%d" % want if want else "3.x", lua_dir))
 
+    async def _ts2_show_commands(ctx):
+        """3.4.1: our commands are in /help from the start, and listed once in
+        the log when the client opens (after a moment, so the window is up)."""
+        import asyncio
+        import sys as _sys
+        mod = _sys.modules.get(__name__ + ".ts2_client")
+        if mod is None:
+            return
+        try:
+            mod.ts2_register_commands(ctx.command_processor)
+            await asyncio.sleep(1.0)
+            logging.getLogger("Client").info(mod.ts2_command_summary(ctx.command_processor))
+        except Exception:
+            logging.getLogger("Client").debug("[TS2] command list failed", exc_info=True)
+
+    def _install_auth_guard():
+        """3.4.1: "I had to type my slot name twice." Two things start the login:
+        the BizHawk watcher, as soon as the server socket is open, and the
+        server's RoomInfo a moment later. If the first is still waiting at "Enter
+        slot name" when the second arrives, both wait for input, so the name had
+        to be typed twice. Only one login runs at a time now; a second one that
+        arrives meanwhile is dropped (a password it asked for still gets asked:
+        the server refuses the login without it and asks again). Idempotent."""
+        from worlds._bizhawk.context import BizHawkClientContext
+        if getattr(BizHawkClientContext, "_ts2_auth_guard", False):
+            return
+        _orig_server_auth = BizHawkClientContext.server_auth
+
+        async def server_auth(self, password_requested: bool = False):
+            if password_requested:
+                self._ts2_pw_wanted = True
+            if getattr(self, "_ts2_authing", False):
+                return
+            self._ts2_authing = True
+            try:
+                await _orig_server_auth(self, bool(password_requested or getattr(self, "_ts2_pw_wanted", False)))
+            finally:
+                self._ts2_authing = False
+                self._ts2_pw_wanted = False
+
+        BizHawkClientContext.server_auth = server_auth
+        BizHawkClientContext._ts2_auth_guard = True
+
     def _install_lua_watchdog():
         """Start _ts2_lua_watchdog with every client context. run_cli is called
         once, inside the running loop, by both launch paths. Idempotent."""
@@ -292,6 +335,8 @@ try:
                 import asyncio
                 self._ts2_lua_watchdog_task = asyncio.create_task(
                     _ts2_lua_watchdog(self), name="TS2LuaWatchdog")
+                self._ts2_commands_task = asyncio.create_task(
+                    _ts2_show_commands(self), name="TS2Commands")
             return result
 
         BizHawkClientContext.run_cli = run_cli
@@ -424,6 +469,7 @@ try:
         _install_self_send_filter()
         _install_title_wrap()
         _install_lua_watchdog()
+        _install_auth_guard()
         if _ts2_ut_available():
             try:
                 _run_ts2_with_tracker(*args)
