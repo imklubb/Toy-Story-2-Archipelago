@@ -4,16 +4,15 @@ An [Archipelago](https://archipelago.gg) randomizer for **Taz: Wanted** (PS2),
 played on PCSX2. Level access, costumes, bonus games and boss fights all become
 multiworld items, and 168 things you do in the game become checks.
 
-Version 1.0.0. See [RELEASE_NOTES_1.0.0.md](RELEASE_NOTES_1.0.0.md) for the
-full breakdown of what is randomized, and
-[GITHUB_WALKTHROUGH.md](GITHUB_WALKTHROUGH.md) for how releases are cut.
+**Download:** the latest `tazwanted.apworld` is on the Releases page of
+**https://github.com/imklubb/Archipelago-Taz-Wanted**.
 
 ---
 
 ## Set-Up
 
-The full guide is in [worlds/tazwanted/docs/setup_en.md](worlds/tazwanted/docs/setup_en.md),
-and it is the same page Archipelago shows in its own setup list.
+The full guide is in [docs/setup_en.md](docs/setup_en.md), and it is the same
+page Archipelago shows in its own setup list.
 
 ---
 
@@ -78,13 +77,19 @@ Bug reports and questions: [Issues](https://github.com/imklubb/imklubb-Archipela
 
 ## Where this lives
 
-This world ships from **imklubb-Archipelago-Games**, a fork of Archipelago that
-also holds the Toy Story 2 world. Releases are tagged per game, so a Taz
-release is `taz-1.0.0` and a Toy Story 2 one is `ts2-2.1.2`.
+The world is developed in
+**https://github.com/imklubb/imklubb-Archipelago-Games** (a fork of
+Archipelago that also holds the Toy Story 2 world), in `worlds/tazwanted/`.
+
+Every release also copies that folder into the `Source Code` folder of
+**https://github.com/imklubb/Archipelago-Taz-Wanted**, and the release's tag
+(`1.2.4`, etc.) points at that copy, so each release's "Source code" download
+is the source of that exact version.
 
 ## Building it yourself
 
-`tazwanted.apworld` is a zip of `worlds/tazwanted/`. To build it:
+`tazwanted.apworld` is a zip of `worlds/tazwanted/`. To build it, from a clone
+of imklubb-Archipelago-Games:
 
 ```
 python tools/build_apworld.py
@@ -94,7 +99,8 @@ That writes `dist/tazwanted.apworld`. There is nothing to compile.
 
 ## Running the tests
 
-Everything is testable without the emulator. From the repository root:
+Everything is testable without the emulator. From the root of
+imklubb-Archipelago-Games:
 
 ```
 python tools/taz_catcher_test.py sim
