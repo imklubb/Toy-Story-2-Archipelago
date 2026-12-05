@@ -1,8 +1,9 @@
 from dataclasses import dataclass
 from Options import (
     Choice, Toggle, DefaultOnToggle, Range, PerGameCommonOptions, OptionGroup,
-    StartInventoryPool,
+    StartInventoryPool, OptionSet,
 )
+from .souls import SOULS
 
 
 # ============================================================
@@ -798,16 +799,10 @@ class NeverGameOver(DefaultOnToggle):
     display_name = "Never Game Over"
 
 
-class OnScreenItemFeed(Choice):
-    """Show Archipelago item activity on-screen (top-left) in BizHawk.
-    Off shows nothing. Sent shows checks you send out. Received shows items you
-    get. Both shows everything. Pressing Select will cycle this feature's modes."""
-    display_name = "On-Screen Item Feed"
-    option_off = 0
-    option_sent = 1
-    option_received = 2
-    option_both = 3
-    default = 3
+# 4.0.1: "On-Screen Item Feed" is no longer an option. It starts on Both and
+# is changed in the game's pause menu (RANDOMIZER > item feed), on PS1 and PC,
+# and the slot remembers the choice. slot_data still says 3 (Both) for clients
+# that read it.
 
 
 # ============================================================
@@ -1025,6 +1020,33 @@ class RequireWoodyJessieSouls(Choice):
     default = 0
 
 
+class OmitSouls(OptionSet):
+    """Souls to leave out of the randomizer (4.0.1). Each one you list is
+    yours from the start: that character, toy, enemy, lock or boss shows up as
+    normal, and its place in the item pool goes to filler instead.
+
+    Type the names without "Soul of", in brackets, for example:
+    omit_souls: ["Hamm", "Rex", "Lock"]
+
+    Only matters for the soul groups you turn on above (and for the souls the
+    Final Showdown asks for); any other soul is ignored. Spell each name as
+    it's listed here.
+
+    The names are: Woody, Bo Peep, RC Car, Mr. Potato Head, Hamm, Sarge,
+    Foreman Tike, Slinky, Mother Duck, Mama Chicken, Papa Chicken,
+    Mothership, Flying Saucer, Mama Mouse, Papa Mouse, Jessie, Bullseye,
+    Rocky Gibraltar, Pilot Tike, Luggage Handler Tike, Rex, Sheep, Soldier,
+    Worker Tike, Duck, Chick, Alien, Mouse, Critter, Passenger Tike,
+    Luggage, Bouncer Zurg Robot, Propeller Zurg Robot, Lawnmower, Zurg Car,
+    Floating Zurg Robot, Zurg Soldier, Plane, Zurg Boat, Snake, Vulture,
+    Gunman, Hula Hoop, Lock, Tin Robot, Zurg Kite, Jackhammer, Clown Top,
+    Dinosaur, Buzz Lightyear Buggy, Spider Gunro, Gunslinger, Stinky Pete,
+    Blacksmith, Slime Time, Bombs Away, Toy Barn Encounter, Zurg.
+    """
+    display_name = "Omit Souls"
+    valid_keys = sorted(s.name for s in SOULS)
+
+
 # ============================================================
 # DEBUG (3.1.2)
 # ============================================================
@@ -1225,6 +1247,7 @@ class ToyStory2Options(PerGameCommonOptions):
     boss_souls:                         BossSouls
     require_final_showdown_souls:       RequireFinalShowdownSouls
     require_woody_jessie_souls:         RequireWoodyJessieSouls
+    omit_souls:                         OmitSouls
     # Traps and Filler
     filler_replaced_with_traps:         FillerReplacedWithTraps
     cutscene_trap_weight:               CutsceneTrapWeight
@@ -1250,7 +1273,6 @@ class ToyStory2Options(PerGameCommonOptions):
     quick_loads:                        QuickLoads
     disc_launcher_fill_pockets:         DiscLauncherFillPockets
     remembered_shortcuts:               RememberedShortcuts
-    on_screen_item_feed:                OnScreenItemFeed
     disable_falling_animation:          DisableFallingAnimation
     start_every_level_with_full_health: StartEveryLevelWithFullHealth
     never_game_over:                    NeverGameOver
@@ -1332,6 +1354,7 @@ ts2_option_groups = [
         BossSouls,
         RequireFinalShowdownSouls,
         RequireWoodyJessieSouls,
+        OmitSouls,
     ]),
     OptionGroup("Traps", [
         FillerReplacedWithTraps,
@@ -1365,7 +1388,6 @@ ts2_option_groups = [
         StartEveryLevelWithFullHealth,
         NeverGameOver,
         EasierBatteryPlacement,
-        OnScreenItemFeed,
     ]),
     OptionGroup("Music Randomizer", [
         MusicRandomizerMode,

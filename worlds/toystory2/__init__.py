@@ -23,7 +23,7 @@ from .logic_data import COIN_DATA
 from .rules import set_rules, can_access_level, gadgets_not_needed
 from .rex_spots import REX_SPOTS, spot_location_key
 from .souls import (
-    SOUL_BY_ITEM, enabled_groups, final_showdown_souls, souls_in_pool,
+    SOUL_BY_ITEM, enabled_groups, final_showdown_souls, souls_in_pool, omitted_souls,
 )
 from .rules import soul_requirements
 from .missions import (
@@ -2308,8 +2308,16 @@ class ToyStory2World(World):
         # Progression, except the ones nothing can need: the filler souls
         # (Woody unless the goal wants him, the Lawnmower, the Hula Hoop) and
         # Rex's when Rex isn't a check.
+        # 4.0.1: Omit Souls -- a listed soul isn't shuffled. It's handed over at
+        # the start (so the game, the tracker and logic all see it as found,
+        # PS1 and PC alike) and its pool slot goes to filler in the balance
+        # step below.
+        self._omitted_souls = omitted_souls(options)
         self._soul_count = 0
         for soul_item in souls_in_pool(options):
+            if soul_item in self._omitted_souls:
+                self.multiworld.push_precollected(self._make_item(soul_item))
+                continue
             if soul_item in self._fs_need:
                 cls = ItemClassification.progression
             elif SOUL_BY_ITEM[soul_item].filler:
@@ -2793,13 +2801,14 @@ class ToyStory2World(World):
             "boss_souls":                       options.boss_souls.value,
             "require_final_showdown_souls":     options.require_final_showdown_souls.value,
             "require_woody_jessie_souls":       options.require_woody_jessie_souls.value,
+            "omit_souls":                       sorted(n[len("Soul of "):] for n in getattr(self, "_omitted_souls", [])),
             # QOL
             "skip_cutscenes":                   options.skip_cutscenes.value,
             "quick_loads":                      options.quick_loads.value,
             "disc_launcher_fill_pockets":       options.disc_launcher_fill_pockets.value,
             "remembered_shortcuts":             options.remembered_shortcuts.value,
             "quieter_jump_scare":               options.quieter_jump_scare.value,
-            "on_screen_item_feed":              options.on_screen_item_feed.value,
+            "on_screen_item_feed":              3,   # 4.0.1: Both; the pause menu changes it
             "disable_falling_animation":        options.disable_falling_animation.value,
             "start_every_level_with_full_health": options.start_every_level_with_full_health.value,
             "never_game_over":                  options.never_game_over.value,

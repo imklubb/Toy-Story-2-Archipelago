@@ -151,3 +151,19 @@ def souls_in_pool(options) -> List[str]:
         if n not in out:
             out.append(n)
     return out
+
+
+def omitted_souls(options) -> List[str]:
+    """4.0.1 Omit Souls: the soul ITEMS the player listed that this seed would
+    otherwise shuffle (names are typed without "Soul of", any capitals). A
+    listed soul whose group is off, or that nothing creates, is ignored."""
+    by_lower = {s.name.casefold(): SOUL_PREFIX + s.name for s in SOULS}
+    wanted = set()
+    for name in getattr(getattr(options, "omit_souls", None), "value", None) or ():
+        key = str(name).strip()
+        if key.casefold().startswith(SOUL_PREFIX.casefold()):
+            key = key[len(SOUL_PREFIX):]
+        item = by_lower.get(key.casefold())
+        if item:
+            wanted.add(item)
+    return [n for n in souls_in_pool(options) if n in wanted]

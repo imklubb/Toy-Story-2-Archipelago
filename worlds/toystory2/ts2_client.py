@@ -630,6 +630,34 @@ def _game_side(name: str, fn):
     return wrapper
 
 
+async def pc_publish_mission_logic(ctx) -> None:
+    """4.0.1, PC: the plugin has no logic of its own, so this client (which
+    runs Universal Tracker) tells it which open Star Command Missions are out of
+    logic. It keeps ts2_mission_ool_<team>_<slot>_<seed> current on the server,
+    a list of mission location ids; the plugin's missions page shows those as
+    "ool". Without this client running, the page just says "open" as before."""
+    import asyncio
+    last = None
+    while is_pc(ctx):
+        await asyncio.sleep(2)
+        h = getattr(ctx, "client_handler", None)
+        if ctx.slot is None or h is None or not getattr(h, "slot_data", None) \
+                or not hasattr(h, "_mission_ool_ids"):
+            continue
+        try:
+            ool = h._mission_ool_ids(ctx)
+            if ool is None:
+                continue
+            key = h._store_key(ctx, "ts2_mission_ool")
+            if (key, ool) == last:
+                continue
+            await ctx.send_msgs([{"cmd": "Set", "key": key, "default": [], "want_reply": False,
+                                  "operations": [{"operation": "replace", "value": ool}]}])
+            last = (key, ool)
+        except Exception as e:
+            logger.debug(f"[TS2] PC: mission logic: {e}")
+
+
 async def pc_after_connect(ctx) -> None:
     """On (re)connect in PC mode: write the room into the plugin's INI, and
     start the game the first time if it isn't running yet."""
@@ -1165,8 +1193,12 @@ SHORTCUT_MASK                   = 0x3FFF
 #   6 missions x 2 bits (0 not in the pool, 1 open, 2 out of logic, 3 done),
 #   0x00F613 stars sent. Lua -> client 0x00F620: Rex hint wanted for level 1-10
 #   (client clears); client -> lua 0x00F621 the level answered, 0x00F622 64 bytes.
+#   4.0.1: 0x00F614 the item feed's mode, 0x80 | 0-3 (the RANDOMIZER menu's
+#   "item feed" page); lua -> client 0x00F615 mode wanted + 1 (client clears).
 HINTS_ADDR                      = 0x00F600
-HINTS_LEN                       = 0x14
+HINTS_LEN                       = 0x15
+FEED_REQ_ADDR                   = 0x00F615
+FEED_MODE_NAMES                 = {0: "Off", 1: "Sent", 2: "Received", 3: "Both"}
 HINTS_TAG                       = 0xC7
 REX_ASK_ADDR                    = 0x00F620
 REX_ANSWER_LVL_ADDR             = 0x00F621
@@ -1267,8 +1299,8 @@ FEED_TEXT_BASE                  = 0x1FEA01
 MUSIC_MAP_VALID_ADDR            = (0x1FEB00, 1, "MainRAM")
 MUSIC_MAP_BASE                  = 0x1FEB01
 MUSIC_MAP_LEN                   = 22
-# Lua bumps this counter on each debounced Select press; the client advances the
-# feed mode (Off->Sent->Received->Both->Off) whenever the value changes.
+# Up to 4.0.0 the Lua bumped this on each Select press to cycle the feed's mode.
+# 4.0.1: unused (the pause menu's FEED_REQ_ADDR instead); kept reserved.
 FEED_CYCLE_ADDR                 = (0x1FE970, 1, "MainRAM")
 
 # ── Lua beacon: health + version (moved in 2.2.1) ───────────────────────────
@@ -1329,7 +1361,7 @@ LUA_BEACON_BEAT, LUA_BEACON_ERR = 4, 5
 LUA_BEACON_VER                  = 6             # major, minor, patch
 
 # ── environment checks (2.3.0) ──────────────────────────────────────────────
-EXPECTED_LUA_VERSION            = (4, 0, 0)     # must match TS2_VERSION in ts2.lua
+EXPECTED_LUA_VERSION            = (4, 0, 1)     # must match TS2_VERSION in ts2.lua
 MIN_AP_VERSION                  = (0, 6, 4)     # must match archipelago.json
 
 # Disc check. Every address ts2.lua patches is revision-specific, so on the wrong
@@ -2339,6 +2371,12 @@ class ToyStory2Client(BizHawkClient):
     # ── SLOT DATA ─────────────────────────────────────────────
 
     def on_package(self, ctx: "BizHawkClientContext", cmd: str, args: dict) -> None:
+        # 4.0.1: the item feed mode this slot chose last time (the pause menu).
+        if cmd == "Retrieved" and getattr(self, "_feed_key", None) \
+                and isinstance(args.get("keys"), dict) and self._feed_key in args["keys"]:
+            v = args["keys"].get(self._feed_key)
+            if isinstance(v, int) and 0 <= v <= 3:
+                self._set_feed_mode(ctx, v, remember=False)
         if cmd == "Connected":
             self.slot_data = args.get("slot_data", {})
             self.restored_from_server = False
@@ -2525,11 +2563,12 @@ class ToyStory2Client(BizHawkClient):
             self._feed_checked = set()
             self._feed_seq = 0
             self._feed_inited = False
-            # Live feed mode (0=off,1=sent,2=received,3=both). Owned by the client
-            # so the Select button can cycle it at runtime; starts at the YAML value.
-            self.feed_mode = self.slot_data.get("on_screen_item_feed", 2)
-            # Last-seen Select cycle counter (from the Lua); None = read baseline.
-            self._feed_cycle_seen = None
+            # Live feed mode (0=off,1=sent,2=received,3=both). Owned by the client;
+            # 4.0.1: picked in the pause menu's RANDOMIZER page (not Select, not
+            # the YAML) and remembered for the slot on the server (_feed_key).
+            self.feed_mode = self.slot_data.get("on_screen_item_feed", 3)
+            self._feed_key = None
+            self._feed_announce = None
             # Whether we've issued the one-time LocationScouts for the sent feed.
             self._scouts_sent = False
             # Our own pending-received-death counter. The standard AP DeathLink
@@ -2549,6 +2588,9 @@ class ToyStory2Client(BizHawkClient):
                 except Exception:
                     pass
                 _asyncio.create_task(pc_after_connect(ctx))
+                # 4.0.1: out-of-logic missions for the plugin's pause menu.
+                if getattr(ctx, "_ts2_ool_task", None) is None or ctx._ts2_ool_task.done():
+                    ctx._ts2_ool_task = _asyncio.create_task(pc_publish_mission_logic(ctx))
             elif self.slot_data.get("death_link", 0):
                 import asyncio as _asyncio
                 _asyncio.create_task(ctx.update_death_link(True))
@@ -5729,6 +5771,7 @@ class ToyStory2Client(BizHawkClient):
         buf = bytearray(HINTS_LEN)
         buf[0] = HINTS_TAG
         buf[1] = (1 if sd.get("rexsanity", 0) == 2 else 0) | (2 if ms else 0)
+        buf[0x14] = 0x80 | (int(getattr(self, "feed_mode", 3)) & 3)
         if ms:
             # Out of logic only when Universal Tracker is there and has worked
             # the logic out (an empty list before its first pass is "unknown").
@@ -5780,9 +5823,16 @@ class ToyStory2Client(BizHawkClient):
         the pause menu (the same answer /hint_rex gives, remembered the same way)."""
         try:
             new = self._hints_bytes(ctx)
-            cur, ask = await read(ctx.bizhawk_ctx, [(HINTS_ADDR, HINTS_LEN, "MainRAM"),
-                                                    (REX_ASK_ADDR, 1, "MainRAM")])
+            cur, ask, feed_req = await read(ctx.bizhawk_ctx, [(HINTS_ADDR, HINTS_LEN, "MainRAM"),
+                                                              (REX_ASK_ADDR, 1, "MainRAM"),
+                                                              (FEED_REQ_ADDR, 1, "MainRAM")])
             writes = []
+            # 4.0.1: the item feed's mode, picked in the pause menu.
+            if 1 <= feed_req[0] <= 4:
+                self._set_feed_mode(ctx, feed_req[0] - 1)
+                new = self._hints_bytes(ctx)
+            if feed_req[0]:
+                writes.append((FEED_REQ_ADDR, [0], "MainRAM"))
             if bytes(cur) != new:
                 writes.append((HINTS_ADDR, list(new), "MainRAM"))
             icons = self._token_icon_bytes(ctx)
@@ -6027,39 +6077,76 @@ class ToyStory2Client(BizHawkClient):
                     [(FEED_TEXT_BASE, data, "MainRAM"),
                      (FEED_SEQ_ADDR[0], [self._feed_seq], "MainRAM")])
 
+    def _store_key(self, ctx, prefix: str) -> str:
+        """A DataStorage key for this slot, scoped by seed like the shortcuts:
+        <prefix>_<team>_<slot>_<seed>. The PC plugin builds the same names."""
+        seed = (self.slot_data.get("seed_name") or getattr(ctx, "server_seed_name", None)
+                or getattr(ctx, "seed_name", None) or "")
+        return f"{prefix}_{ctx.team or 0}_{ctx.slot}" + (f"_{seed}" if seed else "")
+
+    def _feed_store_key(self, ctx) -> str:
+        """4.0.1: the key that remembers the item feed's mode for this slot
+        (the pause menu's choice; the PC plugin reads and writes it too)."""
+        return self._store_key(ctx, "ts2_item_feed")
+
+    def _mission_ool_ids(self, ctx):
+        """4.0.1: the Star Command Missions still to do that are OUT of logic,
+        as location ids (sorted), for the PC plugin's missions page. None when
+        the seed has no missions or Universal Tracker hasn't worked the logic
+        out yet (an empty list before its first pass is "unknown")."""
+        ms = self._missions()
+        if not ms:
+            return None
+        core = getattr(ctx, "tracker_core", None)
+        in_logic = getattr(core, "locations_available", None) if core is not None else None
+        if not in_logic:
+            return None
+        in_logic = set(in_logic)
+        names = self._location_map(ctx)
+        out = set()
+        for m in ms:
+            lid = names.get(m.location)
+            if lid is None or self._mission_done(ctx, m):
+                continue
+            if lid not in in_logic:
+                out.add(lid)
+        return sorted(out)
+
+    def _set_feed_mode(self, ctx, mode: int, remember: bool = True) -> None:
+        """Change the item feed's mode (the pause menu, or the server's stored
+        choice), announce it on screen, and remember it for the slot."""
+        mode = int(mode) & 3
+        changed = mode != getattr(self, "feed_mode", None)
+        self.feed_mode = mode
+        # Keep baselines current so the mode we land on doesn't immediately
+        # dump a backlog of activity that happened under the previous mode.
+        self._feed_item_index = len(ctx.items_received)
+        self._feed_checked = set(ctx.checked_locations)
+        if remember:
+            self._feed_announce = f"Item Feed: |w|{FEED_MODE_NAMES.get(mode, '?')}|g|"
+            if changed and getattr(self, "_feed_key", None):
+                from Utils import async_start
+                async_start(ctx.send_msgs([{"cmd": "Set", "key": self._feed_key, "default": 3,
+                                            "want_reply": False,
+                                            "operations": [{"operation": "replace", "value": mode}]}]))
+
     async def _update_item_feed(self, ctx: "BizHawkClientContext") -> None:
-        # ── Select-button mode cycle ──────────────────────────
-        # The Lua bumps FEED_CYCLE_ADDR on each debounced Select press. Read it and
-        # advance the mode (Off->Sent->Received->Both->Off) whenever it changes,
-        # announcing the new mode on screen. This runs even when the feed is Off so
-        # the player can cycle it back on.
-        MODE_NAMES = {0: "Off", 1: "Sent", 2: "Received", 3: "Both"}
-        try:
-            cyc = (await read(ctx.bizhawk_ctx, [FEED_CYCLE_ADDR]))[0][0]
-        except Exception:
-            cyc = None
-        if cyc is not None:
-            if self._feed_cycle_seen is None:
-                # First read: establish baseline without cycling.
-                self._feed_cycle_seen = cyc
-            elif cyc != self._feed_cycle_seen:
-                # One or more presses since last tick: advance one step per press.
-                steps = (cyc - self._feed_cycle_seen) % 256
-                self._feed_cycle_seen = cyc
-                self.feed_mode = (self.feed_mode + steps) % 4
-                # Keep baselines current so the mode we land on doesn't immediately
-                # dump a backlog of activity that happened under the previous mode.
-                self._feed_item_index = len(ctx.items_received)
-                self._feed_checked = set(ctx.checked_locations)
-                # Announce the new mode and RETURN this tick. Returning is what makes
-                # the announcement appear INSTANTLY: if we fell through, a pending
-                # received-item / sent-check message would overwrite the feed buffer
-                # in the same tick (only the last write per tick survives for the Lua
-                # to read), so the mode text would only show when nothing else was
-                # queued. The pending event surfaces on the next tick instead.
-                await self._push_feed(
-                    ctx, f"Item Feed: |w|{MODE_NAMES.get(self.feed_mode, '?')}|g|")
-                return
+        # ── The mode, remembered on the server (4.0.1) ─────────
+        if not getattr(self, "_feed_key", None) and ctx.slot:
+            self._feed_key = self._feed_store_key(ctx)
+            try:
+                await ctx.send_msgs([{"cmd": "Get", "keys": [self._feed_key]}])
+            except Exception:
+                self._feed_key = None
+        # A mode picked in the pause menu: say so, and RETURN this tick. Returning
+        # is what makes the announcement appear INSTANTLY: if we fell through, a
+        # pending received-item / sent-check message would overwrite the feed
+        # buffer in the same tick (only the last write per tick survives for the
+        # Lua to read). The pending event surfaces on the next tick instead.
+        if getattr(self, "_feed_announce", None):
+            text, self._feed_announce = self._feed_announce, None
+            await self._push_feed(ctx, text)
+            return
 
         mode = getattr(self, "feed_mode", self.slot_data.get("on_screen_item_feed", 2))
 
