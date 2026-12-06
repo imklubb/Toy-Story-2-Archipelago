@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from Options import (
     Choice, Toggle, DefaultOnToggle, Range, PerGameCommonOptions, OptionGroup,
-    StartInventoryPool, OptionSet,
+    StartInventoryPool, OptionSet, OptionList,
 )
 from .souls import SOULS
 
@@ -240,6 +240,31 @@ class Movesanity(Choice):
     option_lite_weapons = 2
     option_lite_traversal = 3
     default = 0
+
+
+LATE_MOVE_NAMES = ["Double Jump", "Ledge Grab", "Pole Climb", "Pole Vault", "Push", "Rope Sliding",
+                   "Laser", "Spin", "Stomp", "Visor"]
+
+
+class LateMoves(OptionList):
+    """Moves to push as late into the seed as the logic allows (4.0.2).
+    Only does something for moves Movesanity shuffles; the rest are ignored.
+
+    List them in brackets, most important first, for example:
+    late_moves: ["Double Jump", "Ledge Grab"]
+
+    The first three you list are pushed as late as they can possibly go. Each
+    move after that is allowed to come a bit sooner than the one before it, so
+    listing every move still gives a seed you can play: the more you add, the
+    sooner the extra ones show up. A seed always generates; a move just can't go
+    later than the spot where nothing else could be reached without it.
+    For Laser and Spin, every level of the move is pushed late, not just the first.
+
+    The names are: Double Jump, Ledge Grab, Pole Climb, Pole Vault, Push,
+    Rope Sliding, Laser, Spin, Stomp, Visor.
+    """
+    display_name = "Late Moves"
+    valid_keys = LATE_MOVE_NAMES
 
 
 class Coinsanity(Toggle):
@@ -1221,6 +1246,7 @@ class ToyStory2Options(PerGameCommonOptions):
     combined_missions_required:         CombinedMissionsRequired
     # Sanity
     movesanity:                         Movesanity
+    late_moves:                         LateMoves
     coinsanity:                         Coinsanity
     coinsanity_checks_bundle_size:      CoinsanityChecksBundleSize
     coinsanity_checks_all_coins:        CoinsanityChecksAllCoins
@@ -1325,6 +1351,7 @@ ts2_option_groups = [
     OptionGroup("Star Command Missions", MISSION_OPTION_CLASSES),
     OptionGroup("Sanity", [
         Movesanity,
+        LateMoves,
         Rexsanity,
         Lifesanity,
         Batterysanity,

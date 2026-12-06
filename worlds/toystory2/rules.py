@@ -119,16 +119,21 @@ def has_cosmic_shield_penthouse(state: CollectionState, player: int) -> bool:
 
 def has_hover_boots_airport(state: CollectionState, player: int) -> bool:
     # The Hover Boots in Airport Infiltration spawn past a movement gate. Reaching
-    # them needs Stomp + Double Jump + Pole Vault normally, or just Stomp + Double
-    # Jump when Hard Skips are enabled — plus the item itself.
+    # them needs Stomp + Double Jump + Pole Vault normally, just Stomp + Double
+    # Jump when Hard Skips are enabled, and Stomp + Ledge Grab works too with
+    # Insane Skips (4.0.2) — plus the item itself.
     if not state.has("Hover Boots - Airport Infiltration", player):
         return False
-    if not (has_stomp(state, player) and has_double_jump(state, player)):
+    if not has_stomp(state, player):
         return False
     try:
         skips = state.multiworld.worlds[player].options.skips.value
     except Exception:
         skips = SKIPS_OFF
+    if skips >= SKIPS_INSANE and has_ledge_grab(state, player):
+        return True
+    if not has_double_jump(state, player):
+        return False
     if skips >= SKIPS_HARD:          # tiers are nested: Insane includes Hard
         return True
     return has_pole_vault(state, player)

@@ -47,7 +47,7 @@ REX_SPOTS: Dict[str, List[RexSpot]] = {
         RexSpot(1, 'Toy Aisle', 'Double Jump or Ledge Grab', '', '', '', 'Soul of Rex'),
         RexSpot(2, 'Checkout', '(always)', '', '', '', 'Soul of Rex'),
         RexSpot(3, 'Shipping', 'Double Jump and Hover Boots', '', '', '', 'Soul of Rex'),
-        RexSpot(4, 'Toy Aisle', 'Double Jump and Ledge Grab and Push', 'Double Jump and Ledge Grab', '', '', 'Soul of Rex'),
+        RexSpot(4, 'Toy Aisle', 'Double Jump and Ledge Grab and Push', 'Double Jump and Ledge Grab', 'Double Jump', '', 'Soul of Rex'),
         RexSpot(5, 'Boss Arena', '(Double Jump or Hover Boots) and Pole Climb and Ledge Grab', '(Double Jump and Ledge Grab) or Hover Boots', '', '', 'Soul of Rex'),
     ],
     "Al's Space Land": [
@@ -69,14 +69,14 @@ REX_SPOTS: Dict[str, List[RexSpot]] = {
         RexSpot(2, 'Bathroom', 'Laser and Stomp and Double Jump and Ledge Grab', 'Double Jump and Ledge Grab and Stomp', '', '', 'Soul of Rex and Soul of Lock'),
         RexSpot(3, 'Bedroom', 'Push and Double Jump and Ledge Grab and Stomp', '', 'Push and Double Jump and Stomp', '', 'Soul of Rex'),
         RexSpot(4, 'Woody Room', '(always)', '', '', '', 'Soul of Rex'),
-        RexSpot(5, 'Woody Room', 'Push and Double Jump and Ledge Grab', '', '', '', 'Soul of Rex'),
+        RexSpot(5, 'Woody Room', 'Push and Double Jump and Ledge Grab', '', 'Double Jump and Ledge Grab', '', 'Soul of Rex'),
     ],
     'Airport Infiltration': [
         RexSpot(1, 'Starting Room', '(always)', '', '', '', 'Soul of Rex'),
-        RexSpot(2, 'Conveyor Belt Room', 'Stomp and Double Jump and Pole Vault', '', 'Double Jump and Stomp', '', 'Soul of Rex'),
+        RexSpot(2, 'Conveyor Belt Room', 'Stomp and Double Jump and Pole Vault', '', 'Double Jump and Stomp', 'Ledge Grab and Stomp and Hover Boots', 'Soul of Rex'),
         RexSpot(3, 'Conveyor Belt Room', 'Stomp and Double Jump and Pole Vault and Pole Climb', '', '', '', 'Soul of Rex'),
-        RexSpot(4, 'Airplane Room', 'Stomp and Double Jump and Pole Vault and Ledge Grab', 'Stomp and Double Jump and Pole Vault', 'Double Jump and Stomp', '', 'Soul of Rex'),
-        RexSpot(5, 'Airplane Room', 'Stomp and Double Jump and Pole Vault and Ledge Grab and Pole Climb and Hover Boots', '', 'Double Jump and Stomp and Pole Climb', '', 'Soul of Rex'),
+        RexSpot(4, 'Airplane Room', 'Stomp and Double Jump and Pole Vault and Ledge Grab', 'Stomp and Double Jump and Pole Vault', 'Double Jump and Stomp', 'Stomp', 'Soul of Rex'),
+        RexSpot(5, 'Airplane Room', 'Stomp and Double Jump and Pole Vault and Ledge Grab and Pole Climb and Hover Boots', '', 'Double Jump and Stomp and Pole Climb', 'Ledge Grab and Stomp and Pole Climb and Hover Boots', 'Soul of Rex'),
     ],
     'Tarmac Trouble': [
         RexSpot(1, 'Center', '(always)', '', '', '', 'Soul of Rex'),

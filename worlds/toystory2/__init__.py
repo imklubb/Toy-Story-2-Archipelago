@@ -2198,6 +2198,12 @@ class ToyStory2World(World):
             # LITE Traversal
             for move in TRAVERSAL_MOVE_ITEMS:
                 items_to_add.append(self._make_item(move))
+        # 4.0.2 Late Moves: post_fill pushes these late; skip-balancing keeps
+        # progression balancing from pulling them back to the start.
+        late = set(self._late_move_items())
+        for it in items_to_add:
+            if it.name in late and it.advancement:
+                it.classification |= ItemClassification.skip_balancing
 
         # ── GADGETS ───────────────────────────────────────────
         for gadget in ALL_GADGET_ITEMS:
@@ -2635,6 +2641,11 @@ class ToyStory2World(World):
                         gains[name] = n - len(reach)
                 if not gains:
                     return
+                # 4.0.2: a Late Moves move is only used here when nothing else
+                # opens the start up (it would be locked in at the very start).
+                late = set(self._late_move_items())
+                if any(n not in late for n in gains):
+                    gains = {n: g for n, g in gains.items() if n not in late}
                 names = sorted(gains)
                 pick = self.random.choices(names, weights=[gains[n] for n in names])[0]
                 item = next(i for i in pool if i.name == pick)
@@ -2688,6 +2699,182 @@ class ToyStory2World(World):
             placed = {id(it) for it in pending if getattr(it, "location", None) is not None}
             self.multiworld.itempool.extend(it for it in pending if id(it) not in placed)
 
+    # ── POST FILL: LATE MOVES (4.0.2) ─────────────────────────
+
+    def _late_move_items(self) -> List[str]:
+        """The Late Moves list as item names, in the order given, keeping only
+        moves this seed's Movesanity mode actually shuffles."""
+        mode = self.options.movesanity.value
+        shuffled = {1: MOVE_ITEMS, 2: WEAPON_MOVE_ITEMS, 3: TRAVERSAL_MOVE_ITEMS}.get(mode, set())
+        out: List[str] = []
+        for name in self.options.late_moves.value:
+            item = {"Laser": "Progressive Laser", "Spin": "Progressive Spin"}.get(name, name)
+            if item in shuffled and item not in out:
+                out.append(item)
+        return out
+
+    def post_fill(self) -> None:
+        """Late Moves: move each listed move as late as the logic allows.
+
+        The fill has already placed everything. For each move, in the order the
+        player listed them, its progression copy is swapped with a filler or
+        other item in one of this slot's locations in a later sphere, and the
+        swap is kept only if the whole multiworld is still beatable and
+        accessible -- so this can make a move later, never break a seed. A
+        search from the last sphere backwards finds the latest one that works.
+        The first three moves may go to the very last sphere; each one after
+        that is capped a little earlier (Late Moves' "hierarchy"). The moves are
+        marked skip-balancing when they're created, so progression balancing
+        can't pull them forward again afterwards."""
+        self._late_report = []
+        late = self._late_move_items()
+        if not late:
+            return
+        try:
+            self._push_moves_late(late)
+        except Exception:
+            logging.exception("[TS2] Late Moves: left the fill as it was")
+
+    def _push_moves_late(self, late: List[str]) -> None:
+        from BaseClasses import CollectionState
+        mw = self.multiworld
+        state0 = CollectionState(mw)
+
+        def ok() -> bool:
+            try:
+                return bool(mw.fulfills_accessibility())
+            except Exception:
+                return False
+
+        def spheres() -> Dict[Location, int]:
+            out: Dict[Location, int] = {}
+            for i, sph in enumerate(mw.get_spheres()):
+                if not sph:
+                    break                       # what follows is unreachable
+                for loc in sph:
+                    out[loc] = i
+            return out
+
+        def swap(a: Location, b: Location) -> None:   # both unlocked
+            ia, ib = a.item, b.item
+            a.item, ib.location = ib, a
+            b.item, ia.location = ia, b
+
+        if not ok():
+            return
+        own = [l for l in mw.get_locations(self.player) if l.address is not None and not l.locked]
+        # Never trade places with a Late Moves move (this slot's, or another
+        # Toy Story 2 slot's: theirs can sit in this slot's locations).
+        pushed = set()
+        for p, w in mw.worlds.items():
+            if isinstance(w, ToyStory2World):
+                pushed |= {(p, n) for n in w._late_move_items()}
+        for rank, name in enumerate(late):
+            sph = spheres()
+            last = max(sph.values(), default=0)
+            cap = last if rank < 3 else max(1, int(last * max(0.4, 1.0 - 0.15 * (rank - 2))))
+            copies = [l for l in mw.get_filled_locations()
+                      if l.item.player == self.player and l.item.name == name and l.address is not None]
+            prog = [l for l in copies if l.item.advancement]
+            if not prog:
+                continue
+            src = prog[0]
+            s0 = sph.get(src, last)
+            before = s0
+            if not src.locked and s0 < cap:
+                import time
+                budget, until = 600, time.monotonic() + 20
+                # A move that lands later can sometimes go later again from
+                # there (the item it trades places with differs), so repeat
+                # until a round finds nothing later.
+                for _round in range(4):
+                    s_now = sph.get(src, last)
+                    move = src.item
+                    # Spots still reachable with every other item but this one
+                    # are the likeliest to take it, so they're tried first.
+                    # (Not the only ones: swapping with a logic item can open
+                    # a spot up.)
+                    src.item = None
+                    try:
+                        st = CollectionState(mw)
+                        st.sweep_for_advancements()
+                        without = {l for l in own if l.can_reach(st)}
+                    finally:
+                        src.item = move
+                    by_sphere: Dict[int, List[Location]] = {}
+                    for l in own:
+                        t = sph.get(l, -1)
+                        if s_now < t <= cap and l.item is not None and l is not src \
+                                and (l.item.player, l.item.name) not in pushed \
+                                and l.can_fill(state0, move, False) and src.can_fill(state0, l.item, False):
+                            by_sphere.setdefault(t, []).append(l)
+                    order = sorted(by_sphere)
+                    for t in order:
+                        self.random.shuffle(by_sphere[t])
+                        by_sphere[t].sort(key=lambda l: (l not in without, l.item.advancement))
+                    hit, hit_t = None, -1
+
+                    def attempt(dst: Location) -> bool:
+                        nonlocal budget
+                        if budget <= 0 or time.monotonic() > until:
+                            budget = 0
+                            return False
+                        budget -= 1
+                        swap(src, dst)
+                        if ok():
+                            return True
+                        swap(src, dst)
+                        return False
+                    # Each try checks the whole multiworld, so the search is
+                    # capped at 600 tries and ~20 seconds per move. First a
+                    # quick look, latest sphere first: the three likeliest spots
+                    # in each (reachable without the move, filler before logic
+                    # items, since a swap with filler disturbs the seed least).
+                    for t in reversed(order):
+                        for dst in by_sphere[t][:3]:
+                            if attempt(dst):
+                                hit, hit_t = dst, t
+                                break
+                        if hit is not None or budget <= 0:
+                            break
+                    # Then every other spot in the spheres later than that.
+                    for t in reversed(order):
+                        if t <= hit_t or budget <= 0:
+                            break
+                        found = None
+                        for dst in by_sphere[t][3:]:
+                            if hit is not None:
+                                swap(src, hit)          # put the quick find back first
+                            if attempt(dst):
+                                found = dst
+                                break
+                            if hit is not None:
+                                swap(src, hit)          # no luck: keep the quick find
+                            if budget <= 0:
+                                break
+                        if found is not None:
+                            hit, hit_t = found, t
+                            break
+                    if hit is None:
+                        break
+                    src = hit
+                    sph = spheres()
+                    last = max(sph.values(), default=0)
+            sph = spheres()
+            got = sph.get(src, -1)
+            # Laser / Spin: the upgrade copies are levels of the same move in
+            # game, so none may arrive before the progression copy. They aren't
+            # logic items, so moving them can't change what's reachable.
+            for c in copies:
+                if c is src or c.item.advancement or c.locked or sph.get(c, -1) >= got:
+                    continue
+                spots = [l for l in own if sph.get(l, -1) >= got and l.item is not None
+                         and not l.item.advancement and (l.item.player, l.item.name) not in pushed
+                         and l.can_fill(state0, c.item, False) and c.can_fill(state0, l.item, False)]
+                if spots:
+                    swap(c, self.random.choice(spots))
+            self._late_report.append((name, before, got, last))
+
     # ── FILLER ────────────────────────────────────────────────
 
     def get_filler_item_name(self) -> str:
@@ -2703,6 +2890,11 @@ class ToyStory2World(World):
         front of Hamm. That made the first real shop bug -- a slot bought out of
         order stranding the rest -- impossible to reconstruct from the log
         afterwards, which is reason enough to print them."""
+        if getattr(self, "_late_report", None):
+            name = self.multiworld.get_player_name(self.player)
+            spoiler_handle.write(f"\n\nLate Moves ('{name}'), sphere of each (last sphere in brackets):\n")
+            for move, before, got, last in self._late_report:
+                spoiler_handle.write(f"  {move}: sphere {got} (of {last}; the fill had it in {before})\n")
         if not self._is_hamm_shop():
             return
         name = self.multiworld.get_player_name(self.player)
